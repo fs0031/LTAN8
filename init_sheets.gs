@@ -1,6 +1,45 @@
 // ============================================================
 // 蓮潭8號慈善會｜Google Sheets 初始化腳本
-// 第一次執行此函式建立所有工作表與表頭
+// ============================================================
+
+// 開啟試算表時自動建立管理選單
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('🩸 蓮潭8號管理')
+    .addItem('📊 開啟管理後台', 'showAdminSidebar')
+    .addSeparator()
+    .addItem('🔄 重設活動取號', 'showResetDialog')
+    .addToUi();
+}
+
+// 開啟管理後台側欄
+function showAdminSidebar() {
+  const html = HtmlService.createTemplateFromFile('admin')
+    .evaluate()
+    .setTitle('🩸 蓮潭8號管理後台')
+    .setWidth(440);
+  SpreadsheetApp.getUi().showSidebar(html);
+}
+
+// 重設活動對話框
+function showResetDialog() {
+  const ui    = SpreadsheetApp.getUi();
+  const stats = getStats();
+  const res   = ui.alert(
+    '⚠️ 確認重設活動',
+    '目前已取號：' + stats.total + ' 人\n' +
+    '已領贈品：'   + stats.gifts + ' 人\n\n' +
+    '確定清除所有紀錄，序號從 001 重新開始？\n（此操作無法復原）',
+    ui.ButtonSet.YES_NO
+  );
+  if (res === ui.Button.YES) {
+    resetEventData('');
+    ui.alert('✅ 完成', '活動已重設，序號從 001 重新開始', ui.ButtonSet.OK);
+  }
+}
+
+// ============================================================
+// 初始化試算表工作表（第一次執行）
 // ============================================================
 
 function initSheets() {
