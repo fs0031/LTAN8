@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>蓮潭8號慈善會 贈品核驗</title>
+<script src="https://static.line-scdn.net/liff/edge/versions/2.22.3/sdk.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #f0f4f8;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .wrap { width: 100%; max-width: 400px; padding: 20px; }
+
+  .card {
+    background: #fff;
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.12);
+  }
+
+  .card-header {
+    padding: 20px 24px 16px;
+    text-align: center;
+  }
+  .card-body   { padding: 24px; }
+  .card-footer { padding: 16px 24px 24px; background: #fafafa; border-top: 1px solid #eee; }
+
+  /* 頁首品牌 */
+  .brand { background: #C8102E; }
+  .brand h2 { color: #fff; font-size: 16px; font-weight: 700; }
+  .brand p  { color: #ffcccc; font-size: 12px; margin-top: 4px; }
+
+  /* 大序號 */
+  .num-block {
+    background: linear-gradient(135deg, #fff5f5, #ffe0e0);
+    border-radius: 16px;
+    padding: 24px;
+    text-align: center;
+    margin-bottom: 20px;
+  }
+  .num-label { font-size: 12px; color: #999; margin-bottom: 6px; }
+  .num-value { font-size: 72px; font-weight: 900; color: #C8102E; line-height: 1; }
+  .num-date  { font-size: 12px; color: #bbb; margin-top: 6px; }
+
+  /* 時間軸 */
+  .timeline { display: flex; flex-direction: column; gap: 10px; }
+  .tl-row { display: flex; justify-content: space-between; align-items: center; }
+  .tl-label { font-size: 13px; color: #666; }
+  .tl-value { font-size: 13px; font-weight: 600; color: #333; }
+  .tl-ok    { color: #006600; }
+  .tl-warn  { color: #cc6600; }
+
+  /* 狀態顯示 */
+  .status-icon { font-size: 64px; text-align: center; margin-bottom: 12px; }
+  .status-title { font-size: 24px; font-weight: 800; text-align: center; margin-bottom: 8px; }
+  .status-msg   { font-size: 14px; color: #555; text-align: center; line-height: 1.6; }
+
+  .ok    .status-title { color: #006600; }
+  .warn  .status-title { color: #cc6600; }
+  .err   .status-title { color: #cc0000; }
+
+  .hint {
+    font-size: 12px;
+    color: #C8102E;
+    font-weight: 600;
+    text-align: center;
+    background: #fff0f0;
+    border-radius: 10px;
+    padding: 12px;
+    margin-top: 16px;
+  }
+
+  .thanks {
+    font-size: 12px;
+    color: #aaa;
+    text-align: center;
+    margin-top: 12px;
+  }
+
+  /* 載入動畫 */
+  .spinner {
+    width: 48px; height: 48px;
+    border: 5px solid #ffe0e0;
+    border-top-color: #C8102E;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin: 20px auto;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-msg { font-size: 15px; color: #999; text-align: center; }
+
+  hr { border: none; border-top: 1px solid #eee; margin: 16px 0; }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- 載入中 -->
+  <div id="view-loading" class="card">
+    <div class="card-header brand">
+      <h2>🩸 蓮潭8號慈善會</h2>
+      <p>贈品核驗系統</p>
+    </div>
+    <div class="card-body" style="text-align:center; padding: 40px 24px;">
+      <div class="spinner"></div>
+      <p class="loading-msg">核驗中，請稍候…</p>
+    </div>
+  </div>
+
+  <!-- 核驗通過 -->
+  <div id="view-ok" class="card hidden">
+    <div class="card-header brand">
+      <h2>🩸 蓮潭8號慈善會</h2>
+      <p>贈品核驗系統</p>
+    </div>
+    <div class="card-body ok">
+      <div class="num-block">
+        <div class="num-label">今日量血壓序號</div>
+        <div class="num-value" id="ok-number">—</div>
+        <div class="num-date" id="ok-date"><?= eventDate ?></div>
+      </div>
+      <div class="status-icon">✅</div>
+      <div class="status-title">核驗通過</div>
+      <div class="status-msg">請出示此畫面給志工<br>並出示捐血車發放的實體愛心小卡</div>
+      <hr>
+      <div class="timeline">
+        <div class="tl-row">
+          <span class="tl-label">📋 取號時間</span>
+          <span class="tl-value" id="ok-regtime">—</span>
+        </div>
+        <div class="tl-row">
+          <span class="tl-label">💉 量血壓</span>
+          <span class="tl-value" id="ok-bptime">—</span>
+        </div>
+        <div class="tl-row">
+          <span class="tl-label">🎁 核驗時間</span>
+          <span class="tl-value ok" id="ok-gifttime">—</span>
+        </div>
+      </div>
+      <div class="hint">🎁 志工已收到通知，確認後即可領取贈品</div>
+    </div>
+    <div class="card-footer">
+      <div class="thanks">蓮潭8號慈善會感謝您的愛心捐獻 ❤️</div>
+    </div>
+  </div>
+
+  <!-- 已領取 -->
+  <div id="view-already" class="card hidden">
+    <div class="card-header brand">
+      <h2>🩸 蓮潭8號慈善會</h2>
+      <p>贈品核驗系統</p>
+    </div>
+    <div class="card-body warn" style="padding: 32px 24px; text-align:center;">
+      <div class="status-icon">🎁</div>
+      <div class="status-title">已完成領取</div>
+      <div class="status-msg">
+        序號 <strong id="already-number">—</strong><br>
+        已於 <strong id="already-time">—</strong> 領取贈品<br><br>
+        感謝您的愛心捐獻！❤️
+      </div>
+    </div>
+    <div class="card-footer">
+      <div class="thanks">蓮潭8號慈善會</div>
+    </div>
+  </div>
+
+  <!-- 查無取號 / 錯誤 -->
+  <div id="view-error" class="card hidden">
+    <div class="card-header brand">
+      <h2>🩸 蓮潭8號慈善會</h2>
+      <p>贈品核驗系統</p>
+    </div>
+    <div class="card-body err" style="padding: 32px 24px; text-align:center;">
+      <div class="status-icon">⚠️</div>
+      <div class="status-title" id="err-title">查無取號紀錄</div>
+      <div class="status-msg" id="err-msg">請確認是否已於入場時掃描取號QR<br>如有疑問請洽現場志工</div>
+    </div>
+    <div class="card-footer">
+      <div class="thanks">蓮潭8號慈善會</div>
+    </div>
+  </div>
+
+</div><!-- /wrap -->
+
+<script>
+const LIFF_ID = '<?= liffId ?>';
+
+function show(id) {
+  ['view-loading','view-ok','view-already','view-error'].forEach(v => {
+    document.getElementById(v).classList.toggle('hidden', v !== id);
+  });
+}
+
+function onResult(r) {
+  if (r.status === 'ok') {
+    document.getElementById('ok-number').textContent  = r.number;
+    document.getElementById('ok-regtime').textContent = r.regTime;
+    document.getElementById('ok-bptime').textContent  = r.bpTime;
+    document.getElementById('ok-gifttime').textContent = r.giftTime;
+    show('view-ok');
+  } else if (r.status === 'already') {
+    document.getElementById('already-number').textContent = r.number;
+    document.getElementById('already-time').textContent   = r.time;
+    show('view-already');
+  } else {
+    document.getElementById('err-title').textContent = r.status === 'notfound' ? '查無取號紀錄' : '核驗失敗';
+    document.getElementById('err-msg').textContent   = r.msg || '請洽現場志工';
+    show('view-error');
+  }
+}
+
+function onError(err) {
+  document.getElementById('err-title').textContent = '系統錯誤';
+  document.getElementById('err-msg').textContent   = '請稍候再試，或洽現場志工';
+  show('view-error');
+  console.error(err);
+}
+
+liff.init({ liffId: LIFF_ID })
+  .then(() => {
+    if (!liff.isLoggedIn()) { liff.login(); return; }
+    return liff.getProfile();
+  })
+  .then(profile => {
+    if (!profile) return;
+    google.script.run
+      .withSuccessHandler(onResult)
+      .withFailureHandler(onError)
+      .verifyAndCollectGift(profile.userId);
+  })
+  .catch(onError);
+</script>
+</body>
+</html>
