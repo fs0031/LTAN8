@@ -50,63 +50,76 @@
 
 ---
 
-## STEP 3：加入程式碼檔案
+## STEP 3：在 Apps Script 加入 4 個檔案
 
-### 3-1 加入 Code.gs
+> **說明**：`C:\LTAN8\` 資料夾裡有 4 個需要貼入 Apps Script 的檔案：
+> - **程式碼檔（.gs）× 2**：`Code.gs`、`init_sheets.gs`
+> - **網頁檔（.html）× 2**：`gift_verify.html`、`admin.html`
+>
+> Apps Script 裡，.gs 和 .html 是不同類型，新增時要選對。
 
-1. 點左側 `Code.gs`，**全選並刪除**所有內容（Ctrl+A → Delete）
+---
 
-2. 複製 `C:\LTAN8\Code.gs` 的全部內容，**貼入**編輯器
+### 3-1 修改現有的 Code.gs
 
-3. 按 **Ctrl+S** 儲存
+1. 點左側 `Code.gs`（Apps Script 預設就有這個檔案）
+2. 按 **Ctrl+A** 全選 → **Delete** 刪除全部內容
+3. 用記事本或 VS Code 開啟 `C:\LTAN8\Code.gs`，**Ctrl+A 全選 → Ctrl+C 複製**
+4. 回到 Apps Script，**Ctrl+V 貼上**
+5. **Ctrl+S 儲存**
 
-### 3-2 加入 init_sheets.gs
+---
 
-1. 點左側「**檔案**」旁邊的「**＋**」圖示 → 選「**指令碼**」
+### 3-2 新增 init_sheets.gs（程式碼檔）
 
-2. 新檔案命名為：
+1. 點左側「**檔案**」標題旁的「**＋**」→ 選「**指令碼**」
+2. 系統會出現新檔案，名稱欄位輸入：
    ```
    init_sheets
    ```
-   （**不要加 .gs**，系統自動加）
+   按 **Enter** 確認（不要加 `.gs`，系統自動加）
+3. 開啟 `C:\LTAN8\init_sheets.gs`，全選複製後貼入
+4. **Ctrl+S 儲存**
 
-3. 複製 `C:\LTAN8\init_sheets.gs` 全部內容，**貼入**此檔案
+---
 
-4. 按 **Ctrl+S** 儲存
+### 3-3 新增 gift_verify.html（網頁檔）
 
-### 3-3 加入 gift_verify.html
-
-1. 再點「**＋**」→ 選「**HTML 檔案**」
-
-2. 命名為：
+1. 點「**＋**」→ 選「**HTML 檔案**」（注意：這次選 HTML，不是指令碼）
+2. 名稱輸入：
    ```
    gift_verify
    ```
+   按 **Enter**（不要加 `.html`）
+3. 開啟 `C:\LTAN8\gift_verify.html`，全選複製後貼入
+4. **Ctrl+S 儲存**
 
-3. 複製 `C:\LTAN8\gift_verify.html` 全部內容，**貼入**
+---
 
-4. 按 **Ctrl+S** 儲存
+### 3-4 新增 admin.html（網頁檔）
 
-### 3-4 加入 admin.html
-
-1. 再點「**＋**」→「**HTML 檔案**」
-
-2. 命名為：
+1. 點「**＋**」→「**HTML 檔案**」
+2. 名稱輸入：
    ```
    admin
    ```
+3. 開啟 `C:\LTAN8\admin.html`，全選複製後貼入
+4. **Ctrl+S 儲存**
 
-3. 複製 `C:\LTAN8\admin.html` 全部內容，**貼入**
+---
 
-4. 按 **Ctrl+S** 儲存
+### ✅ 完成確認
 
-完成後左側檔案列表應該長這樣：
+左側檔案列表應該看到這 4 個檔案：
 ```
-📄 Code.gs
-📄 init_sheets.gs
-📄 gift_verify.html
-📄 admin.html
+📄 Code.gs          ← 程式碼（主程式）
+📄 init_sheets.gs   ← 程式碼（初始化）
+🌐 gift_verify.html ← 網頁（贈品核驗頁）
+🌐 admin.html       ← 網頁（管理後台）
 ```
+
+> **開啟檔案的方法**：用「記事本」右鍵開啟 .gs/.html 檔，或用 VS Code。
+> Windows 記事本：對檔案按右鍵 → 「以記事本開啟」→ Ctrl+A 全選 → Ctrl+C 複製
 
 ---
 
