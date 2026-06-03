@@ -199,10 +199,12 @@ function resetEventData(eventName) {
 function getQRUrls() {
   const handle = prop('LINE_BOT_HANDLE') || '@yourbot';
   const liffId = prop('LIFF_ID') || '';
+  // ti/p 格式：掃描後開啟 Bot 聊天，民眾點按鈕即可（最穩定）
+  const chatUrl = 'https://line.me/R/ti/p/' + handle;
   return {
-    entry: 'https://line.me/R/oaMessage/' + handle + '?text=' + encodeURIComponent('取號'),
+    entry: chatUrl,
     gift:  liffId ? 'https://liff.line.me/' + liffId : '（請先設定 LIFF_ID）',
-    vol:   'https://line.me/R/oaMessage/' + handle + '?text=VOL',
+    vol:   chatUrl,
   };
 }
 
