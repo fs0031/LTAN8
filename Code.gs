@@ -136,7 +136,6 @@ function cmdQrGift(event, lineId) {
   updateField(rec.rowIndex, COL.DONE_TIME, now);
   updateField(rec.rowIndex, COL.GIFT_TIME, now);
   logAction(lineId, 'QR核驗完成', rec.number);
-  pushVolunteerAlert(rec, now);
   reply(event.replyToken, [msgParticipantVerified(rec.number)]);
 }
 
@@ -164,7 +163,6 @@ function verifyAndCollectGift(lineId) {
   updateField(rec.rowIndex, COL.DONE_TIME, now);
   updateField(rec.rowIndex, COL.GIFT_TIME, now);
   logAction(lineId, 'LIFF核驗完成', rec.number);
-  pushVolunteerAlert(rec, now);
   return { status: 'ok', number: pad(rec.number), regTime: fmtTime(rec.regTime), giftTime: fmtTime(now) };
 }
 
@@ -732,9 +730,9 @@ function msgParticipantVerified(number) {
         contents: [
           { type: 'text', text: pad(number), size: '5xl', weight: 'bold', color: '#006600', align: 'center' },
           { type: 'separator', margin: 'xl' },
-          { type: 'text', text: '🎁 志工已收到通知', size: 'md', color: '#444444', align: 'center', margin: 'lg', weight: 'bold' },
-          { type: 'text', text: '請出示此畫面並出示實體愛心小卡給志工確認',
-            size: 'xs', color: '#666666', align: 'center', wrap: true, margin: 'sm' },
+          { type: 'text', text: '🎁 請出示此畫面給志工', size: 'md', color: '#006600', align: 'center', margin: 'lg', weight: 'bold' },
+          { type: 'text', text: '並出示捐血車發放的實體愛心小卡\n志工確認後即可領取贈品',
+            size: 'sm', color: '#444444', align: 'center', wrap: true, margin: 'sm' },
           { type: 'text', text: '蓮潭8號慈善會感謝您的愛心 ❤️',
             size: 'xxs', color: '#AAAAAA', align: 'center', margin: 'lg' },
         ],
