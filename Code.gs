@@ -541,31 +541,217 @@ function msgMyStatus(rec) {
 }
 
 function msgDonationCompleted(number) {
-  return {
-    type: 'flex', altText: `序號 ${pad(number)} 捐血完成`,
-    contents: {
-      type: 'bubble',
-      header: headerBox('🩸 感謝您完成捐血！', '', '#C8102E'),
-      body: {
-        type: 'box', layout: 'vertical', paddingAll: 'xl', alignItems: 'center',
-        contents: [
-          { type: 'text', text: '序號', size: 'sm', color: '#999999', align: 'center' },
-          { type: 'text', text: pad(number), size: '4xl', weight: 'bold', color: '#C8102E', align: 'center' },
-          { type: 'separator', margin: 'lg' },
-          { type: 'text', text: '請前往贈品區\n向志工出示此畫面領取贈品', size: 'sm', color: '#444444', align: 'center', wrap: true, margin: 'lg' },
-        ],
-        backgroundColor: '#FFF5F5',
-      },
-    },
-  };
+  return loveCard(number, false);
 }
 
 function msgDoneDone(number) {
-  return bubbleSimple(
-    `序號 ${pad(number)} 已完成捐血`,
-    '請至贈品區向志工出示此畫面領取贈品 🎁',
-    '#006600'
-  );
+  return loveCard(number, true);
+}
+
+// 愛心小卡：捐血完成後出示給志工的憑證卡
+function loveCard(number, alreadyDone) {
+  const now     = Utilities.formatDate(new Date(), 'Asia/Taipei', 'HH:mm');
+  const dateStr = todayStr();
+  const subtitle = alreadyDone ? '您已完成捐血打卡' : '感謝您完成捐血！';
+
+  return {
+    type: 'flex',
+    altText: `【蓮潭8號愛心小卡】序號 ${pad(number)}｜${dateStr}`,
+    contents: {
+      type: 'bubble',
+      size: 'mega',
+
+      // ── 頂部：紅色品牌列 ──
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        paddingAll: 'none',
+        contents: [
+          // 紅色色塊背景
+          {
+            type: 'box',
+            layout: 'horizontal',
+            paddingTop: 'lg',
+            paddingBottom: 'md',
+            paddingStart: 'xl',
+            paddingEnd: 'xl',
+            backgroundColor: '#C8102E',
+            contents: [
+              {
+                type: 'box',
+                layout: 'vertical',
+                flex: 1,
+                contents: [
+                  { type: 'text', text: '🩸 蓮潭8號慈善會', color: '#FFFFFF', size: 'sm', weight: 'bold' },
+                  { type: 'text', text: '捐血活動愛心小卡', color: '#FFCCCC', size: 'xs', margin: 'xs' },
+                ],
+              },
+              {
+                type: 'box',
+                layout: 'vertical',
+                flex: 0,
+                justifyContent: 'center',
+                contents: [
+                  { type: 'text', text: '❤️', size: '3xl', align: 'end' },
+                ],
+              },
+            ],
+          },
+          // 白色斜角裝飾
+          {
+            type: 'box',
+            layout: 'vertical',
+            height: '12px',
+            backgroundColor: '#C8102E',
+            contents: [
+              {
+                type: 'box',
+                layout: 'vertical',
+                height: '12px',
+                backgroundColor: '#FFFFFF',
+                cornerRadius: '12px 12px 0px 0px',
+                contents: [],
+              },
+            ],
+          },
+        ],
+      },
+
+      // ── 主體：序號 + 資訊 ──
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        paddingAll: 'none',
+        backgroundColor: '#FFFFFF',
+        contents: [
+          // 狀態標題
+          {
+            type: 'box',
+            layout: 'vertical',
+            paddingTop: 'lg',
+            paddingStart: 'xl',
+            paddingEnd: 'xl',
+            paddingBottom: 'sm',
+            contents: [
+              {
+                type: 'text',
+                text: subtitle,
+                size: 'md',
+                weight: 'bold',
+                color: '#C8102E',
+                align: 'center',
+              },
+            ],
+          },
+          // 大序號
+          {
+            type: 'box',
+            layout: 'vertical',
+            paddingTop: 'md',
+            paddingBottom: 'md',
+            paddingStart: 'xl',
+            paddingEnd: 'xl',
+            backgroundColor: '#FFF5F5',
+            margin: 'sm',
+            cornerRadius: 'md',
+            contents: [
+              { type: 'text', text: '量血壓序號', size: 'xs', color: '#AAAAAA', align: 'center' },
+              {
+                type: 'text',
+                text: pad(number),
+                size: '5xl',
+                weight: 'bold',
+                color: '#C8102E',
+                align: 'center',
+                margin: 'xs',
+              },
+            ],
+          },
+          // 分隔虛線
+          {
+            type: 'box',
+            layout: 'horizontal',
+            margin: 'lg',
+            paddingStart: 'xl',
+            paddingEnd: 'xl',
+            contents: [
+              { type: 'separator' },
+            ],
+          },
+          // 資訊欄：日期 / 時間
+          {
+            type: 'box',
+            layout: 'horizontal',
+            paddingStart: 'xl',
+            paddingEnd: 'xl',
+            paddingBottom: 'lg',
+            contents: [
+              {
+                type: 'box', layout: 'vertical', flex: 1, alignItems: 'center',
+                contents: [
+                  { type: 'text', text: '📅 活動日期', size: 'xxs', color: '#AAAAAA' },
+                  { type: 'text', text: dateStr, size: 'sm', weight: 'bold', color: '#333333', margin: 'xs' },
+                ],
+              },
+              {
+                type: 'box', layout: 'vertical', flex: 0, width: '1px', backgroundColor: '#EEEEEE',
+                contents: [],
+              },
+              {
+                type: 'box', layout: 'vertical', flex: 1, alignItems: 'center',
+                contents: [
+                  { type: 'text', text: '🕐 打卡時間', size: 'xxs', color: '#AAAAAA' },
+                  { type: 'text', text: now, size: 'sm', weight: 'bold', color: '#333333', margin: 'xs' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+
+      // ── 頁尾：出示說明 ──
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#FFF0F0',
+        paddingTop: 'md',
+        paddingBottom: 'md',
+        paddingStart: 'xl',
+        paddingEnd: 'xl',
+        contents: [
+          {
+            type: 'box',
+            layout: 'horizontal',
+            contents: [
+              { type: 'text', text: '🎁', size: 'lg', flex: 0 },
+              {
+                type: 'text',
+                text: ' 請將此畫面出示給贈品區志工掃描核驗',
+                size: 'xs',
+                color: '#C8102E',
+                wrap: true,
+                flex: 1,
+                weight: 'bold',
+              },
+            ],
+          },
+          {
+            type: 'text',
+            text: '蓮潭8號慈善會感謝您的愛心捐獻 ❤️',
+            size: 'xxs',
+            color: '#AAAAAA',
+            align: 'center',
+            margin: 'sm',
+          },
+        ],
+      },
+
+      styles: {
+        header: { separator: false },
+        footer: { separator: true },
+      },
+    },
+  };
 }
 
 function msgGiftApproved(number) {
