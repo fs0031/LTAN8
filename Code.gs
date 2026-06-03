@@ -199,8 +199,9 @@ function resetEventData(eventName) {
 function getQRUrls() {
   const handle = prop('LINE_BOT_HANDLE') || '@yourbot';
   const liffId = prop('LIFF_ID') || '';
-  // ti/p 格式：掃描後開啟 Bot 聊天，民眾點按鈕即可（最穩定）
-  const chatUrl = 'https://line.me/R/ti/p/' + handle;
+  // 入場QR 建議直接使用 LINE Developers Console 下載的官方 QR Code
+  // 此處網址備用（掃描後開啟 Bot 加好友頁面）
+  const chatUrl = 'https://line.me/ti/p/' + handle;
   return {
     entry: chatUrl,
     gift:  liffId ? 'https://liff.line.me/' + liffId : '（請先設定 LIFF_ID）',
