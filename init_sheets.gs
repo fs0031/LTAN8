@@ -10,21 +10,20 @@ function initSheets() {
   let qSheet = spreadsheet.getSheetByName('取號紀錄');
   if (!qSheet) qSheet = spreadsheet.insertSheet('取號紀錄');
   qSheet.clearContents();
-  const qHeaders = ['序號', 'LINE_ID雜湊(不記名)', '取號時間', '量血壓時間', '捐血完成時間', '領取贈品時間', '備註', '活動日期'];
+  const qHeaders = ['序號', 'LINE_ID雜湊(不記名)', '取號時間', '捐血完成時間', '領取贈品時間', '備註', '活動日期'];
   qSheet.getRange(1, 1, 1, qHeaders.length).setValues([qHeaders]);
   qSheet.getRange(1, 1, 1, qHeaders.length)
     .setBackground('#C8102E')
     .setFontColor('#FFFFFF')
     .setFontWeight('bold');
   qSheet.setFrozenRows(1);
-  qSheet.setColumnWidth(1, 60);
-  qSheet.setColumnWidth(2, 180);
-  qSheet.setColumnWidth(3, 140);
-  qSheet.setColumnWidth(4, 140);
-  qSheet.setColumnWidth(5, 140);
-  qSheet.setColumnWidth(6, 140);
-  qSheet.setColumnWidth(7, 100);
-  qSheet.setColumnWidth(8, 100);
+  qSheet.setColumnWidth(1, 60);   // 序號
+  qSheet.setColumnWidth(2, 180);  // LINE_ID雜湊
+  qSheet.setColumnWidth(3, 140);  // 取號時間
+  qSheet.setColumnWidth(4, 140);  // 捐血完成時間
+  qSheet.setColumnWidth(5, 140);  // 領取贈品時間
+  qSheet.setColumnWidth(6, 100);  // 備註
+  qSheet.setColumnWidth(7, 100);  // 活動日期
 
   // ── 2. 活動設定 ──
   let sSheet = spreadsheet.getSheetByName('活動設定');
@@ -68,14 +67,12 @@ function initSheets() {
     ['今日日期', today, ''],
     ['', '', ''],
     ['統計項目', '人數', '說明'],
-    ['已取號', `=COUNTIF(取號紀錄!H:H,"${today}")`, '當日取號總人數'],
-    ['量血壓完成', `=COUNTIFS(取號紀錄!H:H,"${today}",取號紀錄!D:D,"<>")`, '已記錄量血壓'],
-    ['捐血完成', `=COUNTIFS(取號紀錄!H:H,"${today}",取號紀錄!E:E,"<>")`, '已確認捐血完成'],
-    ['已領贈品', `=COUNTIFS(取號紀錄!H:H,"${today}",取號紀錄!F:F,"<>")`, '已領取贈品'],
+    ['已取號',   `=COUNTIF(取號紀錄!G:G,"${today}")`, '當日取號總人數'],
+    ['已領贈品', `=COUNTIFS(取號紀錄!G:G,"${today}",取號紀錄!E:E,"<>")`, '已完成領取贈品'],
+    ['尚未領取', `=COUNTIFS(取號紀錄!G:G,"${today}",取號紀錄!E:E,"")`, '取號但尚未領取贈品'],
     ['', '', ''],
-    ['最新號碼', `=IF(COUNTIF(取號紀錄!H:H,"${today}")=0,"—",MAXIFS(取號紀錄!A:A,取號紀錄!H:H,"${today}"))`, '今日已發到第幾號'],
-    ['尚未完成捐血', `=COUNTIFS(取號紀錄!H:H,"${today}",取號紀錄!E:E,"")`, '取號但未確認捐血'],
-    ['未領贈品(已捐血)', `=COUNTIFS(取號紀錄!H:H,"${today}",取號紀錄!E:E,"<>",取號紀錄!F:F,"")`, '已捐血但未領取贈品'],
+    ['最新號碼', `=IF(COUNTIF(取號紀錄!G:G,"${today}")=0,"—",MAXIFS(取號紀錄!A:A,取號紀錄!G:G,"${today}"))`, '今日已發到第幾號'],
+    ['領取率(%)', `=IFERROR(ROUND(COUNTIFS(取號紀錄!G:G,"${today}",取號紀錄!E:E,"<>")/COUNTIF(取號紀錄!G:G,"${today}")*100,1),0)`, '已領贈品/已取號'],
   ];
   dSheet.getRange(1, 1, dashData.length, 3).setValues(dashData);
   dSheet.getRange(1, 1, 1, 3).merge()
