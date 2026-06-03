@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>蓮潭8號 活動管理後台</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f0f4f8;color:#333}
+  .topbar{background:#1E3A8A;color:#fff;padding:14px 20px;display:flex;align-items:center;gap:10px}
+  .topbar h1{font-size:17px;font-weight:700}
+  .topbar small{font-size:12px;color:#aac4ff}
+  main{max-width:900px;margin:0 auto;padding:20px 16px;display:flex;flex-direction:column;gap:20px}
+  .card{background:#fff;border-radius:16px;box-shadow:0 2px 12px rgba(0,0,0,.1);overflow:hidden}
+  .card-head{padding:14px 20px;font-weight:700;font-size:15px;border-bottom:1px solid #eee;display:flex;align-items:center;gap:8px}
+  .card-body{padding:20px}
+
+  /* 統計列 */
+  .stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .stat-box{background:#f8f9ff;border-radius:12px;padding:16px;text-align:center}
+  .stat-box .val{font-size:36px;font-weight:800;color:#1E3A8A}
+  .stat-box .lab{font-size:12px;color:#888;margin-top:4px}
+  .bar-wrap{background:#e0e7ff;border-radius:99px;height:10px;margin-top:14px;overflow:hidden}
+  .bar-fill{background:#1E3A8A;height:100%;border-radius:99px;transition:width .5s}
+
+  /* QR 卡片 */
+  .qr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+  .qr-card{border:2px solid #e0e7ff;border-radius:14px;padding:16px;text-align:center;background:#fafbff}
+  .qr-card .qr-label{font-size:14px;font-weight:700;color:#1E3A8A;margin-bottom:4px}
+  .qr-card .qr-sub{font-size:12px;color:#888;margin-bottom:12px}
+  .qr-card img{width:200px;height:200px;display:block;margin:0 auto;border:1px solid #ddd;border-radius:8px}
+  .qr-card .qr-url{font-size:10px;color:#aaa;word-break:break-all;margin-top:8px;padding:4px 8px;background:#f0f4f8;border-radius:6px}
+
+  /* 列印按鈕 */
+  .print-btn{display:block;margin:16px auto 0;padding:10px 28px;background:#1E3A8A;color:#fff;border:none;border-radius:99px;font-size:14px;font-weight:700;cursor:pointer}
+  .print-btn:hover{background:#16307a}
+
+  /* 重設表單 */
+  .form-row{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+  .form-row label{font-size:13px;font-weight:600;color:#444}
+  .form-row input{padding:10px 14px;border:1.5px solid #ddd;border-radius:10px;font-size:14px;outline:none}
+  .form-row input:focus{border-color:#1E3A8A}
+  .warn-box{background:#fff3cd;border:1px solid #ffc107;border-radius:10px;padding:12px 14px;font-size:13px;color:#856404;margin-bottom:16px}
+  .reset-btn{width:100%;padding:12px;background:#CC0000;color:#fff;border:none;border-radius:12px;font-size:15px;font-weight:700;cursor:pointer}
+  .reset-btn:disabled{background:#ccc;cursor:default}
+
+  /* 通知 */
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#333;color:#fff;padding:12px 24px;border-radius:99px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:999}
+  .toast.show{opacity:1}
+
+  /* 載入 */
+  .loading{text-align:center;padding:40px;color:#999;font-size:14px}
+  .spinner{width:36px;height:36px;border:4px solid #e0e7ff;border-top-color:#1E3A8A;border-radius:50%;animation:spin .7s linear infinite;margin:0 auto 12px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* ── 列印海報版面 ── */
+  @media print{
+    .topbar,.stat-section,.reset-section,.print-btn,.card-head{display:none!important}
+    body{background:#fff}
+    main{padding:0;max-width:100%}
+    .card{box-shadow:none;border:none;border-radius:0}
+    .card-body{padding:0}
+    .qr-grid{grid-template-columns:repeat(3,1fr);gap:0}
+    /* 海報主容器（整頁） */
+    #poster{display:flex!important}
+  }
+  /* 海報（螢幕隱藏，列印顯示） */
+  #poster{
+    display:none;
+    flex-direction:column;
+    align-items:center;
+    padding:32px 24px;
+    page-break-before:always;
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  }
+  .poster-head{
+    width:100%;background:#C8102E;color:#fff;border-radius:16px 16px 0 0;
+    padding:24px 32px;text-align:center;margin-bottom:0;
+  }
+  .poster-head h2{font-size:28px;font-weight:900;margin-bottom:4px}
+  .poster-head p{font-size:15px;color:#ffcccc}
+  .poster-body{
+    width:100%;background:#fff;border:3px solid #C8102E;border-top:none;
+    border-radius:0 0 16px 16px;padding:24px 32px 32px;
+  }
+  .poster-qr-row{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:12px}
+  .poster-qr-box{text-align:center;border:1.5px solid #e0e7ff;border-radius:12px;padding:16px;background:#fafbff}
+  .poster-qr-box .pq-label{font-size:13px;font-weight:700;color:#1E3A8A;margin-bottom:3px}
+  .poster-qr-box .pq-sub{font-size:11px;color:#888;margin-bottom:10px}
+  .poster-qr-box img{width:160px;height:160px;display:block;margin:0 auto}
+  .poster-steps{margin-top:24px;padding:16px 20px;background:#fff5f5;border-radius:12px;border-left:5px solid #C8102E}
+  .poster-steps h4{font-size:14px;font-weight:700;color:#C8102E;margin-bottom:10px}
+  .poster-steps ol{padding-left:18px;font-size:13px;color:#444;line-height:2}
+  .poster-footer{margin-top:16px;font-size:11px;color:#aaa;text-align:center}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div>
+    <h1>🩸 蓮潭8號慈善會 ― 活動管理後台</h1>
+    <small id="top-date">載入中…</small>
+  </div>
+</div>
+
+<main>
+
+  <!-- 統計 -->
+  <div class="card stat-section">
+    <div class="card-head">📊 今日即時統計</div>
+    <div class="card-body" id="stat-area">
+      <div class="loading"><div class="spinner"></div>讀取中…</div>
+    </div>
+  </div>
+
+  <!-- QR 碼 -->
+  <div class="card">
+    <div class="card-head">📲 活動 QR 碼（點圖可放大，按「列印QR海報」輸出）</div>
+    <div class="card-body" id="qr-area">
+      <div class="loading"><div class="spinner"></div>產生中…</div>
+    </div>
+  </div>
+
+  <!-- 活動重設 -->
+  <div class="card reset-section">
+    <div class="card-head">⚙️ 重設活動取號</div>
+    <div class="card-body">
+      <div class="warn-box">⚠️ 重設後將清除所有取號紀錄，序號從 001 重新開始，此操作無法復原。</div>
+      <div class="form-row">
+        <label>活動名稱（選填，留空不更新）</label>
+        <input type="text" id="event-name" placeholder="例：2026蓮潭8號捐血活動">
+      </div>
+      <button class="reset-btn" id="reset-btn" onclick="confirmReset()">⚠️ 確認清除並重設取號</button>
+    </div>
+  </div>
+
+</main>
+
+<!-- 列印海報（print only） -->
+<div id="poster">
+  <div style="width:100%;max-width:820px">
+    <div class="poster-head">
+      <h2>🩸 蓮潭8號慈善會 捐血活動</h2>
+      <p id="poster-subtitle">掃描 QR Code 參與活動，省紙節能，愛護地球 ❤️</p>
+    </div>
+    <div class="poster-body">
+      <div class="poster-qr-row" id="poster-qr-row">
+        <!-- 由 JS 動態填入 -->
+      </div>
+      <div class="poster-steps">
+        <h4>📋 捐血流程</h4>
+        <ol>
+          <li>掃描「入場QR」加入 LINE Bot → 點選取得量血壓序號</li>
+          <li>等候叫號 → 量血壓 → 填寫同意書 → 進行捐血</li>
+          <li>領取捐血車發放的實體「愛心小卡」（色筆劃線）</li>
+          <li>至贈品區掃描「贈品核驗QR」→ 出示手機畫面領取贈品</li>
+        </ol>
+      </div>
+      <div class="poster-footer" id="poster-footer">蓮潭8號慈善會 ── 感謝您的愛心捐獻</div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let adminData = null;
+
+// ── 初始化 ──
+google.script.run
+  .withSuccessHandler(function(data) {
+    adminData = data;
+    document.getElementById('top-date').textContent = '活動日期：' + data.stats.date;
+    renderStats(data.stats);
+    renderQR(data.qr);
+  })
+  .withFailureHandler(function(e) {
+    document.getElementById('stat-area').innerHTML = '<p style="color:red">讀取失敗：' + e.message + '</p>';
+  })
+  .getAdminData();
+
+// ── 統計渲染 ──
+function renderStats(s) {
+  const pct = s.total > 0 ? Math.round(s.gifts / s.total * 100) : 0;
+  document.getElementById('stat-area').innerHTML = `
+    <div class="stat-grid">
+      <div class="stat-box"><div class="val">${s.maxNum ? String(s.maxNum).padStart(3,'0') : '—'}</div><div class="lab">最新號碼</div></div>
+      <div class="stat-box"><div class="val">${s.total}</div><div class="lab">已取號人數</div></div>
+      <div class="stat-box"><div class="val">${s.gifts}</div><div class="lab">已領贈品</div></div>
+    </div>
+    <div class="bar-wrap" style="margin-top:16px">
+      <div class="bar-fill" style="width:${pct}%"></div>
+    </div>
+    <div style="text-align:center;font-size:12px;color:#888;margin-top:6px">領取率 ${pct}%（${s.gifts} / ${s.total}）</div>
+    <button onclick="refreshStats()" style="display:block;margin:16px auto 0;padding:8px 20px;border:1.5px solid #1E3A8A;background:#fff;color:#1E3A8A;border-radius:99px;font-size:13px;cursor:pointer">🔄 重新整理</button>
+  `;
+}
+
+function refreshStats() {
+  document.getElementById('stat-area').innerHTML = '<div class="loading"><div class="spinner"></div>更新中…</div>';
+  google.script.run
+    .withSuccessHandler(function(data) { adminData = data; renderStats(data.stats); })
+    .getAdminData();
+}
+
+// ── QR 渲染（管理頁 + 列印海報同步填入）──
+function renderQR(qr) {
+  const items = [qr.entry, qr.gift, qr.vol];
+
+  // 管理頁卡片
+  document.getElementById('qr-area').innerHTML = `
+    <div class="qr-grid">
+      ${items.map(item => `
+        <div class="qr-card">
+          <div class="qr-label">${item.label}</div>
+          <img src="${item.img}" alt="${item.label}" onclick="window.open('${item.url}','_blank')">
+          <div class="qr-url">${item.url}</div>
+        </div>
+      `).join('')}
+    </div>
+    <button class="print-btn" onclick="printPoster()">🖨️ 列印活動 QR 海報</button>
+  `;
+
+  // 同步填入列印海報區
+  document.getElementById('poster-qr-row').innerHTML = items.map(item => `
+    <div class="poster-qr-box">
+      <div class="pq-label">${item.label}</div>
+      <div class="pq-sub">${item.label.includes('入場') ? '民眾掃→取號' : item.label.includes('贈品') ? '民眾掃→核驗' : '志工掃'}</div>
+      <img src="${item.img}" alt="${item.label}">
+    </div>
+  `).join('');
+
+  // 海報副標題填入活動日期
+  if (adminData) {
+    document.getElementById('poster-subtitle').textContent =
+      adminData.stats.date + '  掃描 QR Code 參與活動，省紙節能，愛護地球 ❤️';
+    document.getElementById('poster-footer').textContent =
+      '蓮潭8號慈善會 ── 感謝您的愛心捐獻  ' + adminData.stats.date;
+  }
+}
+
+function printPoster() {
+  window.print();
+}
+
+// ── 重設 ──
+function confirmReset() {
+  const name = document.getElementById('event-name').value.trim();
+  const msg  = name
+    ? `確定要清除所有取號紀錄並將活動名稱設為「${name}」嗎？`
+    : '確定要清除所有取號紀錄嗎？此操作無法復原。';
+  if (!confirm(msg)) return;
+
+  const btn = document.getElementById('reset-btn');
+  btn.disabled = true;
+  btn.textContent = '重設中…';
+
+  google.script.run
+    .withSuccessHandler(function(result) {
+      btn.disabled = false;
+      btn.textContent = '⚠️ 確認清除並重設取號';
+      showToast('✅ 活動已重設，序號從 001 重新開始');
+      refreshStats();
+    })
+    .withFailureHandler(function(e) {
+      btn.disabled = false;
+      btn.textContent = '⚠️ 確認清除並重設取號';
+      showToast('❌ 重設失敗：' + e.message);
+    })
+    .resetEventData(name);
+}
+
+// ── Toast ──
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+</script>
+</body>
+</html>

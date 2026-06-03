@@ -40,15 +40,84 @@ function doPost(e) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-// LIFF Web App（贈品核驗頁，doGet 提供 HTML）
+// LIFF / Admin 路由
 function doGet(e) {
-  const tmpl      = HtmlService.createTemplateFromFile('gift_verify');
-  tmpl.liffId     = prop('LIFF_ID') || '';
-  tmpl.eventDate  = todayStr();
+  const p = e.parameter || {};
+
+  // 管理員後台（需 token 驗證）
+  if (p.page === 'admin' && p.token && p.token === prop('ADMIN_TOKEN')) {
+    return HtmlService.createTemplateFromFile('admin')
+      .evaluate()
+      .setTitle('蓮潭8號 活動管理後台')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  }
+
+  // 預設：贈品核驗 LIFF 頁
+  const tmpl     = HtmlService.createTemplateFromFile('gift_verify');
+  tmpl.liffId    = prop('LIFF_ID') || '';
+  tmpl.eventDate = todayStr();
   return tmpl.evaluate()
     .setTitle('蓮潭8號慈善會 贈品核驗')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+// ── Admin 後台呼叫的伺服器函式 ──────────────────────────────
+
+// 取得後台所需資料（統計 + QR URL）
+function getAdminData() {
+  const stats  = getStats();
+  const urls   = getQRUrls();
+  const webUrl = ScriptApp.getService().getUrl();
+  return {
+    stats,
+    qr: {
+      entry: { label: '① 入場QR（民眾掃→取號）',   url: urls.entry, img: qrImg(urls.entry, 220) },
+      gift:  { label: '② 贈品區QR（民眾掃→核驗）', url: urls.gift,  img: qrImg(urls.gift,  220) },
+      vol:   { label: '③ 志工選單QR（志工掃）',     url: urls.vol,   img: qrImg(urls.vol,   220) },
+    },
+    adminUrl: webUrl + '?page=admin&token=' + (prop('ADMIN_TOKEN') || ''),
+  };
+}
+
+// 重設活動（清除所有取號紀錄）
+function resetEventData(eventName) {
+  const sheet   = ss().getSheetByName(SHEET.QUEUE);
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) sheet.deleteRows(2, lastRow - 1);
+
+  // 更新活動設定工作表的活動名稱
+  const settingSheet = ss().getSheetByName('活動設定');
+  if (settingSheet && eventName) {
+    const data = settingSheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] === '活動名稱') {
+        settingSheet.getRange(i + 1, 2).setValue(eventName);
+        break;
+      }
+    }
+  }
+
+  logAction('admin', '活動重設', 0);
+  return { ok: true, date: todayStr(), eventName: eventName || '' };
+}
+
+// 產生三種 QR 的觸發 URL
+function getQRUrls() {
+  const handle = (prop('LINE_BOT_HANDLE') || '@yourbot');
+  const liffId = prop('LIFF_ID') || '';
+  const enc    = encodeURIComponent;
+  return {
+    entry: `https://line.me/R/oaMessage/${handle}?text=${enc('取號')}`,
+    gift:  liffId ? `https://liff.line.me/${liffId}` : '（請先設定 LIFF_ID）',
+    vol:   `https://line.me/R/oaMessage/${handle}?text=VOL`,
+  };
+}
+
+// QR 圖片 URL（使用 qrserver.com 免費服務）
+function qrImg(data, size) {
+  return `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(data)}&margin=8`;
 }
 
 // ============================================================
@@ -82,7 +151,9 @@ function handlePostback(event, lineId, data) {
   if (data === 'ACT=MYNUM')     return cmdMyNumber(event, lineId);
   if (data === 'ACT=DASHBOARD') return cmdDashboard(event, lineId);
   if (data === 'ACT=LIST')      return cmdList(event, lineId);
+  if (data === 'ACT=SHOW_QR')   return cmdShowQR(event, lineId);
   if (data === 'ACT=RESET')     return cmdAdminReset(event, lineId);
+  if (data === 'ACT=RESET_OK')  return cmdAdminResetConfirmed(event, lineId);
 }
 
 // ============================================================
@@ -120,13 +191,32 @@ function cmdList(event, lineId) {
   reply(event.replyToken, [msgList(getTodayRecords())]);
 }
 
+// 顯示三種QR碼（管理員專用）
+function cmdShowQR(event, lineId) {
+  if (!checkRole(lineId, 'ADMIN_IDS')) return;
+  const urls   = getQRUrls();
+  const webUrl = ScriptApp.getService().getUrl();
+  const token  = prop('ADMIN_TOKEN') || '';
+  reply(event.replyToken, [
+    msgQRCard(urls),
+    msgAdminLinks(webUrl, token),
+  ]);
+}
+
 function cmdAdminReset(event, lineId) {
   if (!checkRole(lineId, 'ADMIN_IDS')) return;
-  const sheet = ss().getSheetByName(SHEET.QUEUE);
-  const last  = sheet.getLastRow();
-  if (last > 1) sheet.deleteRows(2, last - 1);
-  logAction(lineId, '重置資料', 0);
-  reply(event.replyToken, [bubbleSimple('⚠️ 已重置', `${todayStr()} 資料已清除`, '#CC0000')]);
+  reply(event.replyToken, [msgResetConfirm()]);
+}
+
+// 管理員確認重設（從重設確認卡的按鈕觸發）
+function cmdAdminResetConfirmed(event, lineId) {
+  if (!checkRole(lineId, 'ADMIN_IDS')) return;
+  resetEventData('');
+  logAction(lineId, 'LINE Bot重設', 0);
+  const stats = getStats();
+  reply(event.replyToken, [
+    bubbleSimple('✅ 活動已重設', `${todayStr()} 取號紀錄已清除，序號從 001 重新開始`, '#006600'),
+  ]);
 }
 
 // ============================================================
@@ -684,6 +774,103 @@ function msgVolGiftAlert(rec, giftTime) {
               { type: 'text', text: '② 號碼牌號碼與後端紀錄吻合', size: 'xs', color: '#555555', margin: 'xs', wrap: true },
             ],
           },
+        ],
+      },
+    },
+  };
+}
+
+// ── 管理員：三種QR碼卡 ──
+function msgQRCard(urls) {
+  const items = [
+    { label: '① 入場QR', sub: '民眾掃→取號',   url: urls.entry },
+    { label: '② 贈品區QR', sub: '民眾掃→核驗', url: urls.gift  },
+    { label: '③ 志工選單QR', sub: '志工掃',    url: urls.vol   },
+  ];
+  return {
+    type: 'flex', altText: '活動QR碼一覽',
+    contents: {
+      type: 'carousel',
+      contents: items.map(item => ({
+        type: 'bubble',
+        header: headerBox(item.label, item.sub, '#1E3A8A'),
+        body: {
+          type: 'box', layout: 'vertical', paddingAll: 'lg', alignItems: 'center',
+          contents: [
+            {
+              type: 'image',
+              url: qrImg(item.url, 240),
+              size: '200px',
+              aspectMode: 'fit',
+              action: { type: 'uri', label: '開啟', uri: item.url },
+            },
+            { type: 'separator', margin: 'lg' },
+            {
+              type: 'text', text: '點圖可開啟連結', size: 'xxs', color: '#AAAAAA',
+              align: 'center', margin: 'sm',
+            },
+          ],
+        },
+        footer: {
+          type: 'box', layout: 'vertical', paddingAll: 'sm',
+          contents: [{
+            type: 'button',
+            action: { type: 'uri', label: '🔗 複製連結', uri: item.url },
+            height: 'sm',
+          }],
+        },
+      })),
+    },
+  };
+}
+
+// ── 管理員：後台連結卡 ──
+function msgAdminLinks(webUrl, token) {
+  const adminUrl = `${webUrl}?page=admin&token=${token}`;
+  return {
+    type: 'flex', altText: '管理後台連結',
+    contents: {
+      type: 'bubble',
+      header: headerBox('🛠️ 管理後台', '含QR列印 / 活動重設', '#555555'),
+      body: {
+        type: 'box', layout: 'vertical', paddingAll: 'lg',
+        contents: [
+          { type: 'text', text: '點下方進入後台，可列印QR海報或重設活動', size: 'sm', color: '#555555', wrap: true },
+        ],
+      },
+      footer: {
+        type: 'box', layout: 'vertical', paddingAll: 'md', spacing: 'sm',
+        contents: [
+          { type: 'button', action: { type: 'uri', label: '🖥️ 開啟管理後台', uri: adminUrl }, style: 'primary', color: '#1E3A8A', height: 'sm' },
+          { type: 'button', action: { type: 'postback', label: '⚠️ 重設活動取號', data: 'ACT=RESET' }, height: 'sm' },
+        ],
+      },
+    },
+  };
+}
+
+// ── 重設確認卡 ──
+function msgResetConfirm() {
+  const stats = getStats();
+  return {
+    type: 'flex', altText: '確認重設活動？',
+    contents: {
+      type: 'bubble',
+      header: headerBox('⚠️ 重設活動確認', '', '#CC0000'),
+      body: {
+        type: 'box', layout: 'vertical', paddingAll: 'lg',
+        contents: [
+          { type: 'text', text: '此操作將清除以下資料：', weight: 'bold', size: 'sm', color: '#CC0000' },
+          { type: 'text', text: `• 今日已取號：${stats.total} 人\n• 已領贈品：${stats.gifts} 人\n• 所有取號紀錄`, size: 'sm', color: '#555555', margin: 'md', wrap: true },
+          { type: 'separator', margin: 'lg' },
+          { type: 'text', text: '清除後序號將從 001 重新開始，此操作無法復原。', size: 'xs', color: '#888888', wrap: true, margin: 'md' },
+        ],
+      },
+      footer: {
+        type: 'box', layout: 'vertical', paddingAll: 'md', spacing: 'sm',
+        contents: [
+          { type: 'button', action: { type: 'postback', label: '✅ 確認重設', data: 'ACT=RESET_OK' }, style: 'primary', color: '#CC0000', height: 'sm' },
+          { type: 'button', action: { type: 'postback', label: '取消',         data: 'ACT=DASHBOARD' }, height: 'sm' },
         ],
       },
     },
