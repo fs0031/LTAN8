@@ -98,8 +98,8 @@
 
 <div class="topbar">
   <div>
-    <h1>🩸 蓮潭8號慈善會 ― 活動管理後台</h1>
-    <small id="top-date">載入中…</small>
+    <h1>🩸 蓮潭8號慈善會 ― 活動管理後台 <span style="font-size:10px;opacity:.5">v0604-B</span></h1>
+    <small id="top-date">連線中…</small>
   </div>
 </div>
 
@@ -177,8 +177,10 @@ function loadStats() {
   document.getElementById('stat-area').innerHTML = '<div class="loading"><div class="spinner"></div>讀取中…</div>';
   if (_statTimer) clearTimeout(_statTimer);
   _statTimer = setTimeout(function() {
+    var msg = '❌ 讀取逾時（5秒）\n\n可能原因：\n1. Code.gs 尚未儲存最新版本\n2. getAdminStats 函式不存在\n3. 網路問題\n\n請截圖此訊息回報';
+    alert(msg);
     document.getElementById('stat-area').innerHTML = errHtml('讀取逾時，請重試');
-  }, 12000);
+  }, 5000);
 
   google.script.run
     .withSuccessHandler(function(d) {
