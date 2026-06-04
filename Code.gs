@@ -110,8 +110,8 @@ function getSettings() {
     name:       map['活動名稱']    || '蓮潭8號慈善會捐血活動',
     date:       map['活動日期']    || todayStr(),
     status:     map['活動狀態']    || '開放',
-    openTime:   map['開放取號時間'] || '00:00',
-    closeTime:  map['結束取號時間'] || '23:59',
+    openTime:   normTime(map['開放取號時間']) || '00:00',
+    closeTime:  normTime(map['結束取號時間']) || '23:59',
     dailyLimit: parseInt(map['每日取號上限'] || '2', 10),
     note:       map['注意事項']    || '',
     curNum:     parseInt(map['當前叫號'] || '0', 10),
@@ -871,6 +871,13 @@ function todayStr() {
 // Sheets 讀回的日期欄位可能是 Date 物件，統一轉成 yyyy-MM-dd 字串再比對
 function normDate(v) {
   if (v instanceof Date) return Utilities.formatDate(v, 'Asia/Taipei', 'yyyy-MM-dd');
+  return String(v).trim();
+}
+
+// Sheets 讀回的時間欄位可能是 Date 物件（基準日 1899-12-30），轉成 HH:mm
+function normTime(v) {
+  if (!v && v !== 0) return '';
+  if (v instanceof Date) return Utilities.formatDate(v, 'Asia/Taipei', 'HH:mm');
   return String(v).trim();
 }
 
