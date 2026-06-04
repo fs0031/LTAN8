@@ -87,6 +87,7 @@ function handleText(event, lineId, text) {
   if (text.startsWith('加管理者 ')) return cmdAddPerm(event, lineId, text.slice(5).trim(), '管理者');
   if (text.startsWith('移除 '))     return cmdRemovePerm(event, lineId, text.slice(3).trim());
   if (text.startsWith('申請志工') || text.startsWith('申請管理者')) return cmdSubmitApplication(event, lineId, text);
+  if (text.startsWith('VERIFY_GIFT:'))  return cmdVerifyGiftQR(event, lineId, text.slice(12).trim());
   reply(event.replyToken, [msgWelcome()]);
 }
 
@@ -546,13 +547,15 @@ function resetEventData(eventName) {
 }
 
 function getQRUrls() {
-  const handle = prop('LINE_BOT_HANDLE') || '@148sccse';
-  const liffId = prop('LIFF_ID') || '';
-  const chatUrl = 'https://line.me/ti/p/' + handle.replace('@', '%40');
+  const handle    = prop('LINE_BOT_HANDLE') || '@148sccse';
+  const liffId    = prop('LIFF_ID') || '';
+  const giftToken = prop('GIFT_QR_TOKEN') || 'LTAN8_GIFT';
+  const chatUrl   = 'https://line.me/ti/p/' + handle.replace('@', '%40');
   return {
-    entry: chatUrl,
-    gift:  liffId ? 'https://liff.line.me/' + liffId : '（請先設定 LIFF_ID）',
-    vol:   chatUrl,
+    entry:     chatUrl,
+    gift:      liffId ? 'https://liff.line.me/' + liffId : '（請先設定 LIFF_ID）',
+    vol:       chatUrl,
+    giftToken: giftToken,   // 贈品核驗站 QR 內容（印出給用戶掃）
   };
 }
 
@@ -608,7 +611,9 @@ function setupRichMenu() {
         { bounds: { x: 0,    y: 0, width: 833,  height: 843 },
           action: { type: 'postback', data: 'ACT=GET', displayText: '取得量血壓序號' } },
         { bounds: { x: 833,  y: 0, width: 834,  height: 843 },
-          action: { type: 'postback', data: 'ACT=GIFT', displayText: '領取贈品' } },
+          action: liff
+            ? { type: 'uri', uri: 'https://liff.line.me/' + liff }
+            : { type: 'postback', data: 'ACT=GIFT', displayText: '領取贈品' } },
         { bounds: { x: 1667, y: 0, width: 833,  height: 843 },
           action: { type: 'postback', data: 'ACT=STAFF', displayText: '後台管理' } },
       ],
@@ -1225,6 +1230,91 @@ function bubbleSimple(title, body, color) {
 // ============================================================
 // Flex Message 訊息
 // ============================================================
+
+// ── 贈品 QR 掃描核驗 ──
+function cmdVerifyGiftQR(event, lineId, scannedToken) {
+  // 驗證 QR 內容
+  const validToken = prop('GIFT_QR_TOKEN') || 'LTAN8_GIFT';
+  if (!scannedToken.startsWith('LTAN8_GIFT')) {
+    return reply(event.replyToken, [
+      bubbleSimple('❌ QR碼不正確', '請掃描贈品核驗站的 QR 碼', '#CC0000')
+    ]);
+  }
+
+  // 查今日紀錄
+  const records = findAllByLineId(lineId);
+  if (!records.length) {
+    return reply(event.replyToken, [
+      bubbleSimple('⚠️ 查無取號紀錄', '請先掃入場 QR 取號，再至贈品區核驗', '#CC6600')
+    ]);
+  }
+
+  // 找未領取的最後一筆
+  const rec = records.filter(function(r){ return !r.giftCollected; }).pop()
+           || records[records.length - 1];
+
+  // 已領過
+  if (rec.giftCollected) {
+    return reply(event.replyToken, [msgAlreadyGot(rec)]);
+  }
+
+  // 標記已領
+  const now = new Date();
+  updateField(rec.rowIndex, COL.DONE_TIME, now);
+  updateField(rec.rowIndex, COL.GIFT_TIME, now);
+  logAction(lineId, 'QR掃描核驗', rec.number);
+
+  // 大通知
+  reply(event.replyToken, [msgGiftReceived(rec.number)]);
+}
+
+function msgAlreadyGot(rec) {
+  return {
+    type: 'flex', altText: '贈品已領取過',
+    contents: {
+      type: 'bubble',
+      body: {
+        type: 'box', layout: 'vertical', paddingAll: 'xl', alignItems: 'center',
+        contents: [
+          { type: 'text', text: '🎁', size: '5xl', align: 'center' },
+          { type: 'text', text: '贈品已領', weight: 'bold', size: 'xxl',
+            color: '#888888', align: 'center', margin: 'md' },
+          { type: 'separator', margin: 'lg' },
+          { type: 'text', text: '序號 ' + pad(rec.number) + '　已於 ' + fmtTime(rec.giftTime) + ' 領取',
+            size: 'sm', color: '#AAAAAA', align: 'center', wrap: true, margin: 'md' },
+          { type: 'text', text: '感謝您的愛心 ❤️',
+            size: 'sm', color: '#C8102E', align: 'center', margin: 'sm' },
+        ],
+      },
+    },
+  };
+}
+
+function msgGiftReceived(number) {
+  return {
+    type: 'flex', altText: '🎁 贈品已領，感謝您的愛心捐血！',
+    contents: {
+      type: 'bubble', size: 'mega',
+      body: {
+        type: 'box', layout: 'vertical', paddingAll: 'xxl', alignItems: 'center',
+        contents: [
+          { type: 'text', text: '🎁', size: '5xl', align: 'center' },
+          { type: 'text', text: '贈品已領取！', weight: 'bold', size: 'xxl',
+            color: '#006600', align: 'center', margin: 'lg' },
+          { type: 'separator', margin: 'lg' },
+          { type: 'text', text: pad(number),
+            size: '5xl', weight: 'bold', color: '#C8102E', align: 'center', margin: 'lg' },
+          { type: 'text', text: todayStr(), size: 'xs', color: '#CCCCCC', align: 'center', margin: 'xs' },
+          { type: 'separator', margin: 'lg' },
+          { type: 'text', text: '感謝您的愛心捐血！',
+            weight: 'bold', size: 'xl', color: '#333333', align: 'center', margin: 'lg', wrap: true },
+          { type: 'text', text: '🩸 蓮潭8號慈善會衷心感謝\n您每一滴善心與愛心',
+            size: 'sm', color: '#888888', align: 'center', wrap: true, margin: 'md' },
+        ],
+      },
+    },
+  };
+}
 
 function msgApplyGuide() {
   return {

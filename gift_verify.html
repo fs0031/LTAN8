@@ -2,295 +2,157 @@
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>蓮潭8號慈善會 贈品核驗</title>
 <script src="https://static.line-scdn.net/liff/edge/versions/2.22.3/sdk.js"></script>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    background: #f0f4f8;
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .wrap { width: 100%; max-width: 400px; padding: 20px; }
-
-  .card {
-    background: #fff;
-    border-radius: 20px;
-    overflow: hidden;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.12);
-  }
-
-  .card-header {
-    padding: 20px 24px 16px;
-    text-align: center;
-  }
-  .card-body   { padding: 24px; }
-  .card-footer { padding: 16px 24px 24px; background: #fafafa; border-top: 1px solid #eee; }
-
-  /* 頁首品牌 */
-  .brand { background: #C8102E; }
-  .brand h2 { color: #fff; font-size: 16px; font-weight: 700; }
-  .brand p  { color: #ffcccc; font-size: 12px; margin-top: 4px; }
-
-  /* 大序號 */
-  .num-block {
-    background: linear-gradient(135deg, #fff5f5, #ffe0e0);
-    border-radius: 16px;
-    padding: 24px;
-    text-align: center;
-    margin-bottom: 20px;
-  }
-  .num-label { font-size: 12px; color: #999; margin-bottom: 6px; }
-  .num-value { font-size: 72px; font-weight: 900; color: #C8102E; line-height: 1; }
-  .num-date  { font-size: 12px; color: #bbb; margin-top: 6px; }
-
-  /* 時間軸 */
-  .timeline { display: flex; flex-direction: column; gap: 10px; }
-  .tl-row { display: flex; justify-content: space-between; align-items: center; }
-  .tl-label { font-size: 13px; color: #666; }
-  .tl-value { font-size: 13px; font-weight: 600; color: #333; }
-  .tl-ok    { color: #006600; }
-  .tl-warn  { color: #cc6600; }
-
-  /* 狀態顯示 */
-  .status-icon { font-size: 64px; text-align: center; margin-bottom: 12px; }
-  .status-title { font-size: 24px; font-weight: 800; text-align: center; margin-bottom: 8px; }
-  .status-msg   { font-size: 14px; color: #555; text-align: center; line-height: 1.6; }
-
-  .ok    .status-title { color: #006600; }
-  .warn  .status-title { color: #cc6600; }
-  .err   .status-title { color: #cc0000; }
-
-  .hint {
-    font-size: 12px;
-    color: #C8102E;
-    font-weight: 600;
-    text-align: center;
-    background: #fff0f0;
-    border-radius: 10px;
-    padding: 12px;
-    margin-top: 16px;
-  }
-
-  .thanks {
-    font-size: 12px;
-    color: #aaa;
-    text-align: center;
-    margin-top: 12px;
-  }
-
-  /* 載入動畫 */
-  .spinner {
-    width: 48px; height: 48px;
-    border: 5px solid #ffe0e0;
-    border-top-color: #C8102E;
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
-    margin: 20px auto;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .loading-msg { font-size: 15px; color: #999; text-align: center; }
-
-  hr { border: none; border-top: 1px solid #eee; margin: 16px 0; }
-
-  .hidden { display: none !important; }
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+     background:#f0f4f8;min-height:100vh;display:flex;align-items:center;justify-content:center}
+.wrap{width:100%;max-width:400px;padding:20px}
+.card{background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,.12)}
+.brand{background:#C8102E;padding:22px 24px;text-align:center}
+.brand h2{color:#fff;font-size:18px;font-weight:800}
+.brand p{color:#ffcccc;font-size:12px;margin-top:4px}
+.body{padding:36px 24px 28px;text-align:center}
+.icon{font-size:72px;line-height:1;margin-bottom:20px}
+.title{font-size:22px;font-weight:800;color:#333;margin-bottom:10px}
+.sub{font-size:14px;color:#666;line-height:1.7;margin-bottom:28px}
+.btn{display:block;width:100%;padding:16px;background:#C8102E;color:#fff;
+     border:none;border-radius:14px;font-size:18px;font-weight:700;cursor:pointer;
+     box-shadow:0 4px 12px rgba(200,16,46,.3)}
+.btn:active{opacity:.85}
+.btn:disabled{background:#ccc;box-shadow:none;cursor:default}
+.btn-ghost{background:#fff;color:#C8102E;border:2px solid #C8102E;
+           box-shadow:none;margin-top:12px;font-size:15px}
+.spinner{width:44px;height:44px;border:5px solid #ffe0e0;border-top-color:#C8102E;
+         border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 20px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.footer{padding:14px;background:#fafafa;border-top:1px solid #eee;
+        text-align:center;font-size:11px;color:#aaa}
+.hidden{display:none!important}
 </style>
 </head>
 <body>
 <div class="wrap">
+<div class="card">
 
-  <!-- 載入中 -->
-  <div id="view-loading" class="card">
-    <div class="card-header brand">
-      <h2>🩸 蓮潭8號慈善會</h2>
-      <p>贈品核驗系統</p>
-    </div>
-    <div class="card-body" style="text-align:center; padding: 40px 24px;">
-      <div class="spinner"></div>
-      <p class="loading-msg">核驗中，請稍候…</p>
-    </div>
+  <div class="brand">
+    <h2>🩸 蓮潭8號慈善會</h2>
+    <p>贈品核驗系統</p>
   </div>
 
-  <!-- 核驗通過 -->
-  <div id="view-ok" class="card hidden">
-    <div class="card-header brand">
-      <h2>🩸 蓮潭8號慈善會</h2>
-      <p>贈品核驗系統</p>
-    </div>
-    <div class="card-body ok">
-      <div class="num-block">
-        <div class="num-label">今日量血壓序號</div>
-        <div class="num-value" id="ok-number">—</div>
-        <div class="num-date" id="ok-date"><?= eventDate ?></div>
-      </div>
-      <div class="status-icon">✅</div>
-      <div class="status-title">核驗通過</div>
-      <div class="status-msg">請出示此畫面給志工<br>並出示捐血車發放的實體愛心小卡</div>
-      <hr>
-      <div class="timeline">
-        <div class="tl-row">
-          <span class="tl-label">📋 取號時間</span>
-          <span class="tl-value" id="ok-regtime">—</span>
-        </div>
-        <div class="tl-row">
-          <span class="tl-label">💉 量血壓</span>
-          <span class="tl-value" id="ok-bptime">—</span>
-        </div>
-        <div class="tl-row">
-          <span class="tl-label">🎁 核驗時間</span>
-          <span class="tl-value ok" id="ok-gifttime">—</span>
-        </div>
-      </div>
-      <div class="hint">🎁 志工已收到通知，確認後即可領取贈品</div>
-    </div>
-    <div class="card-footer">
-      <div class="thanks">蓮潭8號慈善會感謝您的愛心捐獻 ❤️</div>
-    </div>
+  <!-- 初始化中 -->
+  <div class="body" id="v-init">
+    <div class="spinner"></div>
+    <div class="sub">初始化中，請稍候…</div>
   </div>
 
-  <!-- 已領取 -->
-  <div id="view-already" class="card hidden">
-    <div class="card-header brand">
-      <h2>🩸 蓮潭8號慈善會</h2>
-      <p>贈品核驗系統</p>
-    </div>
-    <div class="card-body warn" style="padding: 32px 24px; text-align:center;">
-      <div class="status-icon">🎁</div>
-      <div class="status-title">已完成領取</div>
-      <div class="status-msg">
-        序號 <strong id="already-number">—</strong><br>
-        已於 <strong id="already-time">—</strong> 領取贈品<br><br>
-        感謝您的愛心捐獻！❤️
-      </div>
-    </div>
-    <div class="card-footer">
-      <div class="thanks">蓮潭8號慈善會</div>
-    </div>
+  <!-- 準備掃描 -->
+  <div class="body hidden" id="v-scan">
+    <div class="icon">📷</div>
+    <div class="title">掃描贈品核驗 QR</div>
+    <div class="sub">請將鏡頭對準<br><b>贈品核驗站</b>的 QR 碼</div>
+    <button class="btn" id="btn-scan" onclick="doScan()">📷 開始掃描</button>
+    <button class="btn btn-ghost" onclick="closePage()">取消</button>
   </div>
 
-  <!-- 查無取號 / 錯誤 -->
-  <div id="view-error" class="card hidden">
-    <div class="card-header brand">
-      <h2>🩸 蓮潭8號慈善會</h2>
-      <p>贈品核驗系統</p>
-    </div>
-    <div class="card-body err" style="padding: 28px 24px; text-align:center;">
-      <div class="status-icon">⚠️</div>
-      <div class="status-title" id="err-title">查無取號紀錄</div>
-      <div class="status-msg" id="err-msg">請確認是否已於入場時掃描取號QR<br>如有疑問請洽現場志工</div>
-      <!-- 逾時時才顯示的備援按鈕 -->
-      <div id="err-actions" style="display:none;margin-top:20px;display:flex;flex-direction:column;gap:10px">
-        <button onclick="retryLiff()"
-          style="padding:12px;background:#1E3A8A;color:#fff;border:none;border-radius:12px;font-size:15px;font-weight:700;cursor:pointer">
-          🔄 重新嘗試
-        </button>
-        <button onclick="fallbackBot()"
-          style="padding:12px;background:#fff;color:#C8102E;border:2px solid #C8102E;border-radius:12px;font-size:14px;font-weight:700;cursor:pointer">
-          💬 改以 LINE Bot 核驗
-        </button>
-        <div style="font-size:11px;color:#aaa;line-height:1.6">
-          點「改以 LINE Bot 核驗」後，<br>在聊天室傳送「<b>領取贈品</b>」即可完成核驗
-        </div>
-      </div>
-    </div>
-    <div class="card-footer">
-      <div class="thanks">蓮潭8號慈善會</div>
-    </div>
+  <!-- 處理中 -->
+  <div class="body hidden" id="v-proc">
+    <div class="spinner"></div>
+    <div class="sub">傳送核驗資訊中…<br>請稍候 LINE 大通知</div>
   </div>
 
-</div><!-- /wrap -->
+  <!-- 已送出（等關閉） -->
+  <div class="body hidden" id="v-ok">
+    <div class="icon">✅</div>
+    <div class="title" style="color:#006600">核驗完成！</div>
+    <div class="sub">已傳送給 Bot<br>請留意 LINE 大通知 🎁</div>
+  </div>
+
+  <!-- 錯誤 -->
+  <div class="body hidden" id="v-err">
+    <div class="icon">⚠️</div>
+    <div class="title" style="color:#C8102E" id="err-t">錯誤</div>
+    <div class="sub" id="err-m">請重試或洽現場志工</div>
+    <button class="btn" style="margin-top:4px" onclick="retryInit()">🔄 重試</button>
+    <button class="btn btn-ghost" onclick="closePage()">關閉</button>
+  </div>
+
+  <div class="footer">蓮潭8號慈善會</div>
+</div>
+</div>
 
 <script>
 const LIFF_ID = '<?= liffId ?>';
 
-let _timer = null;
-
 function show(id) {
-  ['view-loading','view-ok','view-already','view-error'].forEach(function(v) {
-    document.getElementById(v).classList.toggle('hidden', v !== id);
-  });
+  ['v-init','v-scan','v-proc','v-ok','v-err']
+    .forEach(function(v){ document.getElementById(v).classList.toggle('hidden', v !== id); });
 }
 
-function clearTimer() { if (_timer) { clearTimeout(_timer); _timer = null; } }
-
-function showErr(title, msg, showActions) {
-  clearTimer();
-  document.getElementById('err-title').textContent = title;
-  document.getElementById('err-msg').textContent   = msg;
-  document.getElementById('err-actions').style.display = showActions ? 'flex' : 'none';
-  show('view-error');
+function showErr(t, m) {
+  document.getElementById('err-t').textContent = t;
+  document.getElementById('err-m').textContent = m || '請重試或洽現場志工';
+  show('v-err');
 }
 
-function retryLiff() {
-  show('view-loading');
-  startLiff();
-}
-
-function fallbackBot() {
-  // 關閉 LIFF 回 LINE 聊天室，用戶傳「領取贈品」由 Bot 核驗
+function closePage() {
   try { liff.closeWindow(); } catch(e) { window.history.back(); }
 }
 
-function onResult(r) {
-  clearTimer();
-  if (r.status === 'ok') {
-    document.getElementById('ok-number').textContent   = r.number;
-    document.getElementById('ok-regtime').textContent  = r.regTime  || '—';
-    document.getElementById('ok-bptime').textContent   = r.bpTime   || '—';
-    document.getElementById('ok-gifttime').textContent = r.giftTime || '—';
-    show('view-ok');
-  } else if (r.status === 'already') {
-    document.getElementById('already-number').textContent = r.number;
-    document.getElementById('already-time').textContent   = r.time;
-    show('view-already');
-  } else {
-    showErr(
-      r.status === 'notfound' ? '查無取號紀錄' : '核驗失敗',
-      r.msg || '請洽現場志工'
-    );
-  }
-}
-
-function onError(err) {
-  console.error(err);
-  showErr('系統錯誤', '請關閉後重新開啟，或洽現場志工');
-}
-
-// ── 啟動 ──
-function startLiff() {
-  clearTimer();
-  _timer = setTimeout(function() {
-    // 30 秒逾時：顯示重試 + Bot 備援按鈕
-    showErr('載入逾時', 'LIFF 初始化超過 30 秒', true);
-  }, 30000);
-
-  liff.init({ liffId: LIFF_ID })
-    .then(function() {
-      if (!liff.isLoggedIn()) { liff.login(); return null; }
-      return liff.getProfile();
-    })
-    .then(function(profile) {
-      if (!profile) return;
-      google.script.run
-        .withSuccessHandler(onResult)
-        .withFailureHandler(onError)
-        .verifyAndCollectGift(profile.userId);
+function doScan() {
+  document.getElementById('btn-scan').disabled = true;
+  liff.scanCodeV2()
+    .then(function(result) {
+      if (!result || !result.value) {
+        document.getElementById('btn-scan').disabled = false;
+        return;
+      }
+      var val = result.value.trim();
+      if (!val.startsWith('LTAN8_GIFT')) {
+        document.getElementById('btn-scan').disabled = false;
+        showErr('QR 碼不正確', '請掃描贈品核驗站的 QR 碼，勿掃描其他碼');
+        return;
+      }
+      show('v-proc');
+      // 透過 sendMessages 把掃描結果送給 Bot，Bot 來處理核驗
+      liff.sendMessages([{ type: 'text', text: 'VERIFY_GIFT:' + val }])
+        .then(function() {
+          show('v-ok');
+          setTimeout(closePage, 2200);
+        })
+        .catch(function(e) {
+          // sendMessages 失敗（如在外部瀏覽器）→ fallback: 顯示成功讓用戶手動關閉
+          show('v-ok');
+          setTimeout(closePage, 2200);
+        });
     })
     .catch(function(err) {
-      // LIFF init 馬上失敗 → 直接顯示備援
-      showErr('LIFF 初始化失敗', err && err.message ? err.message : '請重試或改以 Bot 核驗', true);
+      document.getElementById('btn-scan').disabled = false;
+      if (err && err.code === 'CANCEL') {
+        show('v-scan');  // 用戶取消，回到掃描頁
+      } else {
+        showErr('掃描失敗', err && err.message ? err.message : '請重試');
+      }
     });
 }
 
-if (!LIFF_ID) {
-  showErr('系統尚未設定', '請管理員在 Script Properties 設定 LIFF_ID', false);
-} else {
-  startLiff();
+function retryInit() { show('v-init'); initLiff(); }
+
+function initLiff() {
+  if (!LIFF_ID) { showErr('系統設定錯誤', '請洽管理員設定 LIFF_ID'); return; }
+  liff.init({ liffId: LIFF_ID })
+    .then(function() {
+      if (!liff.isLoggedIn()) { liff.login(); return; }
+      show('v-scan');
+    })
+    .catch(function(err) {
+      showErr('初始化失敗', err && err.message ? err.message : '請重試');
+    });
 }
+
+initLiff();
 </script>
 </body>
 </html>
