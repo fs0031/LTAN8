@@ -346,11 +346,37 @@ function qrImgUrl(data, size) {
 // Rich Menu（3格：取號 / 領贈品 / 後台管理）
 // ============================================================
 
+// ── 取得 Rich Menu 圖片 Blob（優先用快取 Drive 檔，沒有才重新生成）──
+function getRichMenuBlob(forceRegen) {
+  const props  = PropertiesService.getScriptProperties();
+  const cached = props.getProperty('RM_IMAGE_ID');
+
+  if (!forceRegen && cached) {
+    try {
+      const file = DriveApp.getFileById(cached);
+      console.log('使用快取圖片 ID：' + cached);
+      return file.getBlob().setContentType('image/png');
+    } catch (e) {
+      console.log('快取圖片不存在，重新生成…');
+      props.deleteProperty('RM_IMAGE_ID');
+    }
+  }
+
+  // 重新用 Google Slides 生成，並把 Drive File ID 存起來
+  const result = makeRichMenuImage();   // returns { blob, fileId }
+  props.setProperty('RM_IMAGE_ID', result.fileId);
+  console.log('新圖片已生成，Drive ID：' + result.fileId);
+  return result.blob;
+}
+
 function setupRichMenu() {
   const ui    = SpreadsheetApp.getUi();
   const token = prop('LINE_CHANNEL_ACCESS_TOKEN');
   const liff  = prop('LIFF_ID') || '';
 
+  if (!token) { ui.alert('❌ 請先在 Script Properties 設定 LINE_CHANNEL_ACCESS_TOKEN'); return; }
+
+  // ── 1. 建立選單結構 ──
   const menuRes = UrlFetchApp.fetch('https://api.line.me/v2/bot/richmenu', {
     method:  'post',
     headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
@@ -360,23 +386,14 @@ function setupRichMenu() {
       name:        '蓮潭8號主選單',
       chatBarText: '📋 活動選單',
       areas: [
-        // 取號（左1格）
-        {
-          bounds: { x: 0, y: 0, width: 833, height: 843 },
-          action: { type: 'postback', data: 'ACT=GET', displayText: '取得量血壓序號' },
-        },
-        // 領贈品（中1格）
-        {
-          bounds: { x: 833, y: 0, width: 834, height: 843 },
+        { bounds: { x: 0,    y: 0, width: 833,  height: 843 },
+          action: { type: 'postback', data: 'ACT=GET', displayText: '取得量血壓序號' } },
+        { bounds: { x: 833,  y: 0, width: 834,  height: 843 },
           action: liff
             ? { type: 'uri',      uri: 'https://liff.line.me/' + liff }
-            : { type: 'postback', data: 'ACT=GIFT', displayText: '領取贈品' },
-        },
-        // 後台管理（右1格）
-        {
-          bounds: { x: 1667, y: 0, width: 833, height: 843 },
-          action: { type: 'postback', data: 'ACT=STAFF', displayText: '後台管理' },
-        },
+            : { type: 'postback', data: 'ACT=GIFT', displayText: '領取贈品' } },
+        { bounds: { x: 1667, y: 0, width: 833,  height: 843 },
+          action: { type: 'postback', data: 'ACT=STAFF', displayText: '後台管理' } },
       ],
     }),
     muteHttpExceptions: true,
@@ -388,28 +405,40 @@ function setupRichMenu() {
     return;
   }
   const menuId = menuData.richMenuId;
+  console.log('Rich Menu ID：' + menuId);
 
-  // 上傳圖片
-  const imgBlob = makeRichMenuImage();
-  const upRes = UrlFetchApp.fetch(
+  // ── 2. 取得圖片（快取優先）並上傳 ──
+  const imgBlob = getRichMenuBlob(false);
+  const upRes   = UrlFetchApp.fetch(
     'https://api-data.line.me/v2/bot/richmenu/' + menuId + '/content',
     { method: 'post',
       headers: { 'Content-Type': 'image/png', 'Authorization': 'Bearer ' + token },
       payload: imgBlob, muteHttpExceptions: true }
   );
+  console.log('圖片上傳回應：' + upRes.getResponseCode());
 
   if (upRes.getResponseCode() !== 200) {
-    ui.alert('⚠️ 圖片上傳失敗，請至 LINE Official Account Manager 手動上傳圖片\nRich Menu ID: ' + menuId);
+    ui.alert('⚠️ 圖片上傳失敗（' + upRes.getResponseCode() + '）\n\n請至 LINE Official Account Manager 手動上傳圖片\nRich Menu ID：' + menuId + '\n\n' + upRes.getContentText());
     return;
   }
 
-  // 設為預設
-  UrlFetchApp.fetch('https://api.line.me/v2/bot/user/all/richmenu/' + menuId, {
+  // ── 3. 設為全體預設 ──
+  const defRes = UrlFetchApp.fetch('https://api.line.me/v2/bot/user/all/richmenu/' + menuId, {
     method: 'post', headers: { 'Authorization': 'Bearer ' + token }, muteHttpExceptions: true,
   });
+  console.log('設為預設回應：' + defRes.getResponseCode());
 
   PropertiesService.getScriptProperties().setProperty('RICH_MENU_ID', menuId);
-  ui.alert('✅ 3格選單設定完成！\n\n加好友後底部出現：\n📋 取號 ｜ 🎁 領贈品 ｜ 🔧 後台管理');
+  ui.alert('✅ 3格選單設定完成！\n\n加好友後底部出現：\n📋 取號 ｜ 🎁 領贈品 ｜ 🔧 後台管理\n\nRich Menu ID：' + menuId);
+}
+
+// 強制重新生成 Rich Menu 圖片（清快取）
+function regenerateRichMenuImage() {
+  const ui = SpreadsheetApp.getUi();
+  PropertiesService.getScriptProperties().deleteProperty('RM_IMAGE_ID');
+  const result = makeRichMenuImage();
+  PropertiesService.getScriptProperties().setProperty('RM_IMAGE_ID', result.fileId);
+  ui.alert('✅ 圖片已重新生成\nDrive 下載連結：\nhttps://drive.google.com/uc?id=' + result.fileId + '&export=download');
 }
 
 function deleteRichMenu() {
@@ -545,7 +574,7 @@ function makeRichMenuImage() {
   // 刪除暫存 Slides
   DriveApp.getFileById(presId).setTrashed(true);
 
-  return imgBlob;
+  return { blob: imgBlob, fileId: imgFile.getId() };
 }
 
 // ============================================================
@@ -559,7 +588,8 @@ function onOpen() {
     .addSeparator()
     .addItem('🔄 重設活動取號',     'showResetDialog')
     .addSeparator()
-    .addItem('📋 設定3格捷徑按鈕', 'setupRichMenu')
+    .addItem('📋 設定3格捷徑按鈕',  'setupRichMenu')
+    .addItem('🖼️ 重新生成選單圖片', 'regenerateRichMenuImage')
     .addItem('🗑️ 移除捷徑按鈕',    'deleteRichMenu')
     .addToUi();
 }
