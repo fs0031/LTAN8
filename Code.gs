@@ -286,6 +286,11 @@ function getAdminData() {
   };
 }
 
+// 輕量版：只回傳統計，側欄快速載入用
+function getAdminStats() {
+  return { stats: getStats(), settings: getSettings(), urls: getQRUrls() };
+}
+
 function saveSettings(data) {
   const keys = ['活動名稱','活動日期','活動狀態','開放取號時間','結束取號時間','每日取號上限','注意事項'];
   keys.forEach(function(k) { if (data[k] !== undefined) saveSettingValue(k, data[k]); });

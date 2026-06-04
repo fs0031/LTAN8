@@ -165,79 +165,72 @@
 
 <script>
 let adminData = null;
+let _statTimer = null;
 
-// ── 初始化 ──
-google.script.run
-  .withSuccessHandler(function(data) {
-    adminData = data;
-    document.getElementById('top-date').textContent = '活動日期：' + data.stats.date;
-    renderStats(data.stats);
-    renderQR(data.qr);
-  })
-  .withFailureHandler(function(e) {
-    document.getElementById('stat-area').innerHTML =
-      '<p style="color:red;padding:12px">❌ 讀取失敗：' + (e.message || e) +
-      '<br><br>請確認 Script Properties 已設定 <b>SPREADSHEET_ID</b></p>';
-    document.getElementById('qr-area').innerHTML = '';
-  })
-  .getAdminData();
+function errHtml(msg) {
+  return '<p style="color:red;padding:12px;font-size:13px">❌ ' + msg + '<br><br>' +
+         '<button onclick="loadStats()" style="padding:6px 18px;border:1px solid #c00;border-radius:8px;background:#fff;color:#c00;cursor:pointer">🔄 重試</button></p>';
+}
+
+// ── 載入統計（輕量，單獨呼叫）──
+function loadStats() {
+  document.getElementById('stat-area').innerHTML = '<div class="loading"><div class="spinner"></div>讀取中…</div>';
+  if (_statTimer) clearTimeout(_statTimer);
+  _statTimer = setTimeout(function() {
+    document.getElementById('stat-area').innerHTML = errHtml('讀取逾時，請重試');
+  }, 12000);
+
+  google.script.run
+    .withSuccessHandler(function(d) {
+      clearTimeout(_statTimer);
+      adminData = d;
+      document.getElementById('top-date').textContent = '活動日期：' + d.stats.date;
+      renderStats(d.stats);
+      renderURLs(d.urls);          // QR 改顯示網址（不依賴外部圖片）
+    })
+    .withFailureHandler(function(e) {
+      clearTimeout(_statTimer);
+      document.getElementById('stat-area').innerHTML = errHtml((e && e.message) || String(e));
+    })
+    .getAdminStats();              // 呼叫輕量版
+}
 
 // ── 統計渲染 ──
 function renderStats(s) {
   const pct = s.total > 0 ? Math.round(s.gifts / s.total * 100) : 0;
-  document.getElementById('stat-area').innerHTML = `
-    <div class="stat-grid">
-      <div class="stat-box"><div class="val">${s.maxNum ? String(s.maxNum).padStart(3,'0') : '—'}</div><div class="lab">最新號碼</div></div>
-      <div class="stat-box"><div class="val">${s.total}</div><div class="lab">已取號人數</div></div>
-      <div class="stat-box"><div class="val">${s.gifts}</div><div class="lab">已領贈品</div></div>
-    </div>
-    <div class="bar-wrap" style="margin-top:16px">
-      <div class="bar-fill" style="width:${pct}%"></div>
-    </div>
-    <div style="text-align:center;font-size:12px;color:#888;margin-top:6px">領取率 ${pct}%（${s.gifts} / ${s.total}）</div>
-    <button onclick="refreshStats()" style="display:block;margin:16px auto 0;padding:8px 20px;border:1.5px solid #1E3A8A;background:#fff;color:#1E3A8A;border-radius:99px;font-size:13px;cursor:pointer">🔄 重新整理</button>
-  `;
+  document.getElementById('stat-area').innerHTML =
+    '<div class="stat-grid">' +
+      '<div class="stat-box"><div class="val">' + (s.maxNum ? String(s.maxNum).padStart(3,'0') : '—') + '</div><div class="lab">最新號碼</div></div>' +
+      '<div class="stat-box"><div class="val">' + s.total + '</div><div class="lab">已取號</div></div>' +
+      '<div class="stat-box"><div class="val">' + s.gifts + '</div><div class="lab">已領贈品</div></div>' +
+    '</div>' +
+    '<div class="bar-wrap" style="margin-top:16px"><div class="bar-fill" style="width:' + pct + '%"></div></div>' +
+    '<div style="text-align:center;font-size:12px;color:#888;margin-top:6px">領取率 ' + pct + '%（' + s.gifts + ' / ' + s.total + '）</div>' +
+    '<button onclick="loadStats()" style="display:block;margin:16px auto 0;padding:8px 20px;border:1.5px solid #1E3A8A;background:#fff;color:#1E3A8A;border-radius:99px;font-size:13px;cursor:pointer">🔄 重新整理</button>';
 }
 
-function refreshStats() {
-  document.getElementById('stat-area').innerHTML = '<div class="loading"><div class="spinner"></div>更新中…</div>';
-  google.script.run
-    .withSuccessHandler(function(data) { adminData = data; renderStats(data.stats); })
-    .withFailureHandler(function(e) {
-      document.getElementById('stat-area').innerHTML =
-        '<p style="color:red;padding:12px">❌ 更新失敗：' + (e.message || e) + '</p>';
-    })
-    .getAdminData();
-}
+// ── QR 網址顯示（不使用外部 API 圖片）──
+function renderURLs(urls) {
+  if (!urls) { document.getElementById('qr-area').innerHTML = ''; return; }
+  const items = [
+    { label: '① 入場QR（加Bot好友）',      url: urls.entry },
+    { label: '② 贈品核驗（LIFF）',          url: urls.gift  },
+    { label: '③ 志工選單',                  url: urls.vol   },
+  ];
+  document.getElementById('qr-area').innerHTML =
+    '<div class="qr-grid">' +
+    items.map(function(item) {
+      return '<div class="qr-card">' +
+        '<div class="qr-label">' + item.label + '</div>' +
+        '<div style="margin:12px 0">' +
+          '<a href="' + item.url + '" target="_blank" style="display:inline-block;padding:10px 16px;background:#1E3A8A;color:#fff;border-radius:10px;font-size:13px;text-decoration:none">🔗 開啟 / 掃描</a>' +
+        '</div>' +
+        '<div class="qr-url">' + item.url + '</div>' +
+      '</div>';
+    }).join('') +
+    '</div>' +
+    '<button class="print-btn" onclick="printPoster()">🖨️ 列印活動 QR 海報</button>';
 
-// ── QR 渲染（管理頁 + 列印海報同步填入）──
-function renderQR(qr) {
-  const items = [qr.entry, qr.gift, qr.vol];
-
-  // 管理頁卡片
-  document.getElementById('qr-area').innerHTML = `
-    <div class="qr-grid">
-      ${items.map(item => `
-        <div class="qr-card">
-          <div class="qr-label">${item.label}</div>
-          <img src="${item.img}" alt="${item.label}" onclick="window.open('${item.url}','_blank')">
-          <div class="qr-url">${item.url}</div>
-        </div>
-      `).join('')}
-    </div>
-    <button class="print-btn" onclick="printPoster()">🖨️ 列印活動 QR 海報</button>
-  `;
-
-  // 同步填入列印海報區
-  document.getElementById('poster-qr-row').innerHTML = items.map(item => `
-    <div class="poster-qr-box">
-      <div class="pq-label">${item.label}</div>
-      <div class="pq-sub">${item.label.includes('入場') ? '民眾掃→取號' : item.label.includes('贈品') ? '民眾掃→核驗' : '志工掃'}</div>
-      <img src="${item.img}" alt="${item.label}">
-    </div>
-  `).join('');
-
-  // 海報副標題填入活動日期
   if (adminData) {
     document.getElementById('poster-subtitle').textContent =
       adminData.stats.date + '  掃描 QR Code 參與活動，省紙節能，愛護地球 ❤️';
@@ -245,6 +238,8 @@ function renderQR(qr) {
       '蓮潭8號慈善會 ── 感謝您的愛心捐獻  ' + adminData.stats.date;
   }
 }
+
+function refreshStats() { loadStats(); }
 
 function printPoster() {
   window.print();
@@ -284,6 +279,9 @@ function showToast(msg) {
   t.classList.add('show');
   setTimeout(() => t.classList.remove('show'), 3000);
 }
+
+// ── 頁面啟動 ──
+loadStats();
 </script>
 </body>
 </html>
