@@ -758,7 +758,7 @@ function countDailyNumbers(lineId) {
   const today = todayStr();
   let count   = 0;
   for (let i = 1; i < data.length; i++) {
-    if (data[i][COL.HASH] === hash && data[i][COL.DATE] === today) count++;
+    if (data[i][COL.HASH] === hash && normDate(data[i][COL.DATE]) === today) count++;
   }
   return count;
 }
@@ -771,7 +771,7 @@ function findAllByLineId(lineId) {
   const today = todayStr();
   const recs  = [];
   for (let i = 1; i < data.length; i++) {
-    if (data[i][COL.HASH] === hash && data[i][COL.DATE] === today) {
+    if (data[i][COL.HASH] === hash && normDate(data[i][COL.DATE]) === today) {
       recs.push(parseRow(data[i], i + 1));
     }
   }
@@ -781,7 +781,7 @@ function findAllByLineId(lineId) {
 function nextNumber(data, today) {
   let max = 0;
   for (let i = 1; i < data.length; i++) {
-    if (data[i][COL.DATE] === today && data[i][COL.NUM] > max) max = data[i][COL.NUM];
+    if (normDate(data[i][COL.DATE]) === today && data[i][COL.NUM] > max) max = data[i][COL.NUM];
   }
   return max + 1;
 }
@@ -807,7 +807,7 @@ function getStats() {
   const today = todayStr();
   let total = 0, gifts = 0, maxNum = 0;
   for (let i = 1; i < data.length; i++) {
-    if (data[i][COL.DATE] !== today) continue;
+    if (normDate(data[i][COL.DATE]) !== today) continue;
     total++;
     if (data[i][COL.GIFT_TIME]) gifts++;
     if (data[i][COL.NUM] > maxNum) maxNum = data[i][COL.NUM];
@@ -819,7 +819,7 @@ function getTodayRecords() {
   const data  = sheetQueue().getDataRange().getValues();
   const today = todayStr();
   return data.slice(1)
-    .filter(function(r){ return r[COL.DATE] === today; })
+    .filter(function(r){ return normDate(r[COL.DATE]) === today; })
     .map(function(r, i){ return parseRow(r, i + 2); })
     .sort(function(a, b){ return a.number - b.number; });
 }
@@ -852,6 +852,12 @@ function checkRole(lineId, key) {
 
 function todayStr() {
   return Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
+}
+
+// Sheets 讀回的日期欄位可能是 Date 物件，統一轉成 yyyy-MM-dd 字串再比對
+function normDate(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, 'Asia/Taipei', 'yyyy-MM-dd');
+  return String(v).trim();
 }
 
 function fmtTime(d) {
