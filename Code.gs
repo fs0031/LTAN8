@@ -1083,9 +1083,10 @@ function msgVolunteerMenu(stats, s) {
 }
 
 function msgDashboard(stats, s) {
-  const pct = stats.total > 0 ? Math.round(stats.gifts / stats.total * 100) : 0;
+  const pct     = stats.total > 0 ? Math.round(stats.gifts / stats.total * 100) : 0;
   const curNum  = s ? s.curNum : 0;
   const waiting = Math.max(0, stats.maxNum - curNum);
+  const openStr = s ? s.openTime + ' – ' + s.closeTime : '—';
   return {
     type: 'flex', altText: '儀表板：取號' + stats.total + '，領取' + stats.gifts,
     contents: {
@@ -1094,17 +1095,17 @@ function msgDashboard(stats, s) {
       body: {
         type: 'box', layout: 'vertical', paddingAll: 'lg',
         contents: [
+          row('🏮 活動名稱',  s ? s.name   : '—'),
+          row('📅 活動日期',  stats.date),
           row('🟢 系統狀態',  s ? s.status : '—'),
-          row('⏰ 開放時間',  s ? s.openTime + ' – ' + s.closeTime : '—'),
-          row('📊 每日上限',  s ? s.dailyLimit + ' 次/人' : '—'),
-          { type: 'separator', margin: 'md' },
-          row('🔢 最新號碼',  stats.maxNum ? pad(stats.maxNum) : '—'),
-          row('📢 當前叫號',  curNum ? pad(curNum) : '—'),
-          row('⏳ 等待人數',  waiting + ' 人'),
+          row('⏰ 開放時間',  openStr),
           { type: 'separator', margin: 'md' },
           row('👥 已取號',    stats.total + ' 人'),
           row('🎁 已領贈品',  stats.gifts + ' 人'),
           row('📉 尚未領取',  (stats.total - stats.gifts) + ' 人'),
+          row('🔢 最新號碼',  stats.maxNum ? pad(stats.maxNum) : '—'),
+          row('📢 當前叫號',  curNum ? pad(curNum) : '—'),
+          row('⏳ 等待人數',  waiting + ' 人'),
           { type: 'separator', margin: 'md' },
           { type: 'text', text: '領取率 ' + progressBar(pct), size: 'sm', color: '#555555', margin: 'sm', wrap: true },
         ],
