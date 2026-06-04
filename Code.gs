@@ -1,8 +1,17 @@
 // ============================================================
-// 蓮潭8號慈善會｜捐血活動管理系統 v6
+// 蓮潭8號慈善會｜捐血活動管理系統 v7
+// ============================================================
+// LINE Bot (doPost) ── 取號 / 志工 / 叫號
+// LIFF (doGet)      ── 贈品核驗
+// Google Sheets     ── 所有設定 / 即時儀表板 / 輪動狀態
 // ============================================================
 
-const SHEET = { QUEUE: '取號紀錄', LOG: '操作日誌' };
+const SHEET = {
+  QUEUE:    '取號紀錄',
+  SETTING:  '活動設定',
+  LOG:      '操作日誌',
+  ROTATION: '輪動狀態',
+};
 
 const COL = {
   NUM:       0,  // A 序號
@@ -53,7 +62,7 @@ function handleEvent(event) {
     if (event.type === 'message' && event.message.type === 'text') {
       handleText(event, lineId, event.message.text.trim());
     }
-  } catch(err) {
+  } catch (err) {
     console.error('handleEvent error: ' + err.toString());
   }
 }
@@ -64,20 +73,74 @@ function handleFollow(event, lineId) {
 
 function handleText(event, lineId, text) {
   const t = text.toLowerCase();
-  if (t === '取號')  return cmdGetNumber(event, lineId);
-  if (t === 'vol')   return cmdVolMenu(event, lineId);
-  if (t === 'myid')  return reply(event.replyToken, [txt(lineId)]);
+  if (t === '取號')     return cmdGetNumber(event, lineId);
+  if (t === 'vol')      return cmdVolMenu(event, lineId);
+  if (t === 'myid')     return reply(event.replyToken, [txt(lineId)]);
   if (t === '領取贈品') return cmdQrGift(event, lineId);
   reply(event.replyToken, [msgWelcome()]);
 }
 
 function handlePostback(event, lineId, data) {
-  if (data === 'ACT=GET')       return cmdGetNumber(event, lineId);
-  if (data === 'ACT=MYNUM')     return cmdMyNumber(event, lineId);
-  if (data === 'ACT=DASHBOARD') return cmdDashboard(event, lineId);
-  if (data === 'ACT=LIST')      return cmdList(event, lineId);
-  if (data === 'ACT=RESET')     return cmdAdminReset(event, lineId);
-  if (data === 'ACT=RESET_OK')  return cmdAdminResetConfirmed(event, lineId);
+  if (data === 'ACT=GET')        return cmdGetNumber(event, lineId);
+  if (data === 'ACT=MYNUM')      return cmdMyNumber(event, lineId);
+  if (data === 'ACT=GIFT')       return cmdQrGift(event, lineId);
+  if (data === 'ACT=STAFF')      return cmdVolMenu(event, lineId);
+  if (data === 'ACT=DASHBOARD')  return cmdDashboard(event, lineId);
+  if (data === 'ACT=LIST')       return cmdList(event, lineId);
+  if (data === 'ACT=ROTATION')   return cmdRotation(event, lineId);
+  if (data === 'ACT=RESET')      return cmdAdminReset(event, lineId);
+  if (data === 'ACT=RESET_OK')   return cmdAdminResetConfirmed(event, lineId);
+
+  const callM = data.match(/^ACT=CALL&N=(\d+)$/);
+  if (callM) return cmdCallNumber(event, lineId, +callM[1]);
+}
+
+// ============================================================
+// 讀取 Google Sheets 設定
+// ============================================================
+
+function getSettings() {
+  const sheet = ss().getSheetByName(SHEET.SETTING);
+  if (!sheet) return defaultSettings();
+  const data = sheet.getDataRange().getValues();
+  const map  = {};
+  data.forEach(function(r) { if (r[0]) map[r[0]] = r[1]; });
+  return {
+    name:       map['活動名稱']    || '蓮潭8號慈善會捐血活動',
+    date:       map['活動日期']    || todayStr(),
+    status:     map['活動狀態']    || '開放',
+    openTime:   map['開放取號時間'] || '00:00',
+    closeTime:  map['結束取號時間'] || '23:59',
+    dailyLimit: parseInt(map['每日取號上限'] || '2', 10),
+    note:       map['注意事項']    || '',
+    curNum:     parseInt(map['當前叫號'] || '0', 10),
+  };
+}
+
+function defaultSettings() {
+  return { name: '蓮潭8號慈善會捐血活動', date: todayStr(), status: '開放',
+           openTime: '00:00', closeTime: '23:59', dailyLimit: 2, note: '', curNum: 0 };
+}
+
+function saveSettingValue(key, value) {
+  const sheet = ss().getSheetByName(SHEET.SETTING);
+  if (!sheet) return;
+  const data = sheet.getDataRange().getValues();
+  for (let i = 0; i < data.length; i++) {
+    if (data[i][0] === key) {
+      sheet.getRange(i + 1, 2).setValue(value);
+      return;
+    }
+  }
+  sheet.appendRow([key, value]);
+}
+
+function checkSystemOpen(s) {
+  if (s.status !== '開放') return { ok: false, msg: '系統目前' + s.status + '，暫停取號' };
+  const now  = Utilities.formatDate(new Date(), 'Asia/Taipei', 'HH:mm');
+  if (now < s.openTime)  return { ok: false, msg: '取號尚未開放\n開放時間：' + s.openTime + ' – ' + s.closeTime };
+  if (now > s.closeTime) return { ok: false, msg: '今日取號已結束\n開放時間：' + s.openTime + ' – ' + s.closeTime };
+  return { ok: true };
 }
 
 // ============================================================
@@ -86,33 +149,50 @@ function handlePostback(event, lineId, data) {
 
 function cmdGetNumber(event, lineId) {
   try {
-    const result = getOrCreateNumber(lineId);
-    if (result.isNew) {
-      logAction(lineId, '取號', result.number);
-      reply(event.replyToken, [msgNumberCard(result.number), msgFlowSteps()]);
-    } else {
-      reply(event.replyToken, [msgAlreadyHas(result.number, result.statusText)]);
+    const s = getSettings();
+
+    // 時間 / 狀態檢查
+    const open = checkSystemOpen(s);
+    if (!open.ok) {
+      return reply(event.replyToken, [bubbleSimple('⏰ 系統未開放', open.msg, '#FF6600')]);
     }
+
+    // 每日取號次數上限（管理員不限）
+    if (!checkRole(lineId, 'ADMIN_IDS')) {
+      const count = countDailyNumbers(lineId);
+      if (count >= s.dailyLimit) {
+        return reply(event.replyToken, [
+          bubbleSimple('⚠️ 已達今日上限',
+            '您今日已取號 ' + count + ' 次\n每日上限：' + s.dailyLimit + ' 次\n如有需要請洽現場志工', '#FF6600')
+        ]);
+      }
+    }
+
+    const result = createNewNumber(lineId);
+    logAction(lineId, '取號', result.number);
+    reply(event.replyToken, [msgNumberCard(result.number, s), msgFlowSteps()]);
+
   } catch(e) {
-    console.error('cmdGetNumber error: ' + e.toString());
-    reply(event.replyToken, [txt('取號失敗，請稍後再試。錯誤：' + e.message)]);
+    console.error('cmdGetNumber: ' + e.toString());
+    reply(event.replyToken, [txt('取號失敗，請稍後再試')]);
   }
 }
 
 function cmdMyNumber(event, lineId) {
-  const rec = findByLineId(lineId);
-  if (!rec) return reply(event.replyToken, [msgNoNumber()]);
-  reply(event.replyToken, [msgMyStatus(rec)]);
+  const records = findAllByLineId(lineId);
+  if (!records.length) return reply(event.replyToken, [msgNoNumber()]);
+  reply(event.replyToken, [msgMyStatus(records[records.length - 1])]);
 }
 
 function cmdVolMenu(event, lineId) {
   if (!isStaff(lineId)) return reply(event.replyToken, [msgWelcome()]);
-  reply(event.replyToken, [msgVolunteerMenu(getStats())]);
+  const s = getSettings();
+  reply(event.replyToken, [msgVolunteerMenu(getStats(), s)]);
 }
 
 function cmdDashboard(event, lineId) {
   if (!isStaff(lineId)) return;
-  reply(event.replyToken, [msgDashboard(getStats())]);
+  reply(event.replyToken, [msgDashboard(getStats(), getSettings())]);
 }
 
 function cmdList(event, lineId) {
@@ -120,13 +200,32 @@ function cmdList(event, lineId) {
   reply(event.replyToken, [msgList(getTodayRecords())]);
 }
 
+function cmdRotation(event, lineId) {
+  if (!isStaff(lineId)) return;
+  reply(event.replyToken, [msgRotation(getStats(), getSettings())]);
+}
+
+// 志工叫號：標記目前服務到幾號
+function cmdCallNumber(event, lineId, number) {
+  if (!isStaff(lineId)) return;
+  saveSettingValue('當前叫號', number);
+  logAction(lineId, '叫號', number);
+  reply(event.replyToken, [
+    bubbleSimple('📢 現在叫號', '目前服務序號：' + pad(number), '#1E3A8A')
+  ]);
+}
+
 function cmdQrGift(event, lineId) {
-  const rec = findByLineId(lineId);
-  if (!rec) {
+  const records = findAllByLineId(lineId);
+  if (!records.length) {
     return reply(event.replyToken, [
       bubbleSimple('⚠️ 查無取號紀錄', '請先掃入場QR取號後，再至贈品區核驗', '#CC0000')
     ]);
   }
+  // 使用最後一張未領取的號碼
+  const rec = records.filter(function(r) { return !r.giftCollected; }).pop()
+           || records[records.length - 1];
+
   if (rec.giftCollected) {
     return reply(event.replyToken, [
       bubbleSimple('已領取過', '序號 ' + pad(rec.number) + ' 已於 ' + fmtTime(rec.giftTime) + ' 完成領取\n感謝您的愛心！❤️', '#888888')
@@ -147,6 +246,7 @@ function cmdAdminReset(event, lineId) {
 function cmdAdminResetConfirmed(event, lineId) {
   if (!checkRole(lineId, 'ADMIN_IDS')) return;
   resetEventData('');
+  saveSettingValue('當前叫號', 0);
   reply(event.replyToken, [bubbleSimple('✅ 活動已重設', todayStr() + ' 取號紀錄已清除，序號從 001 重新開始', '#006600')]);
 }
 
@@ -156,8 +256,10 @@ function cmdAdminResetConfirmed(event, lineId) {
 
 function verifyAndCollectGift(lineId) {
   if (!lineId) return { status: 'error', msg: '無法取得識別資訊，請重試' };
-  const rec = findByLineId(lineId);
-  if (!rec) return { status: 'notfound', msg: '查無今日取號紀錄\n請確認是否已掃描入場QR取號' };
+  const records = findAllByLineId(lineId);
+  if (!records.length) return { status: 'notfound', msg: '查無今日取號紀錄\n請確認是否已掃描入場QR取號' };
+  const rec = records.filter(function(r) { return !r.giftCollected; }).pop()
+           || records[records.length - 1];
   if (rec.giftCollected) return { status: 'already', number: pad(rec.number), time: fmtTime(rec.giftTime) };
   const now = new Date();
   updateField(rec.rowIndex, COL.DONE_TIME, now);
@@ -167,31 +269,31 @@ function verifyAndCollectGift(lineId) {
 }
 
 function getAdminData() {
-  const stats  = getStats();
-  const urls   = getQRUrls();
+  const stats = getStats();
+  const s     = getSettings();
+  const urls  = getQRUrls();
   return {
-    stats,
+    stats, settings: s,
     qr: {
-      entry: { label: '① 入場QR（民眾掃→取號）',   url: urls.entry, img: qrImgUrl(urls.entry, 220) },
-      gift:  { label: '② 贈品區QR（民眾掃→核驗）', url: urls.gift,  img: qrImgUrl(urls.gift,  220) },
-      vol:   { label: '③ 志工選單QR（志工掃）',     url: urls.vol,   img: qrImgUrl(urls.vol,   220) },
+      entry: { label: '① 入場QR（加Bot好友）',        url: urls.entry, img: qrImgUrl(urls.entry, 220) },
+      gift:  { label: '② 贈品區QR（民眾掃→核驗）',   url: urls.gift,  img: qrImgUrl(urls.gift,  220) },
+      vol:   { label: '③ 志工選單QR（志工掃）',       url: urls.vol,   img: qrImgUrl(urls.vol,   220) },
     },
   };
+}
+
+function saveSettings(data) {
+  const keys = ['活動名稱','活動日期','活動狀態','開放取號時間','結束取號時間','每日取號上限','注意事項'];
+  keys.forEach(function(k) { if (data[k] !== undefined) saveSettingValue(k, data[k]); });
+  return { ok: true };
 }
 
 function resetEventData(eventName) {
   const sheet   = ss().getSheetByName(SHEET.QUEUE);
   const lastRow = sheet.getLastRow();
   if (lastRow > 1) sheet.deleteRows(2, lastRow - 1);
-  if (eventName) {
-    const s = ss().getSheetByName('活動設定');
-    if (s) {
-      const data = s.getDataRange().getValues();
-      for (let i = 1; i < data.length; i++) {
-        if (data[i][0] === '活動名稱') { s.getRange(i + 1, 2).setValue(eventName); break; }
-      }
-    }
-  }
+  if (eventName) saveSettingValue('活動名稱', eventName);
+  saveSettingValue('當前叫號', 0);
   logAction('admin', '活動重設', 0);
   return { ok: true, date: todayStr() };
 }
@@ -199,8 +301,6 @@ function resetEventData(eventName) {
 function getQRUrls() {
   const handle = prop('LINE_BOT_HANDLE') || '@yourbot';
   const liffId = prop('LIFF_ID') || '';
-  // 入場QR 建議直接使用 LINE Developers Console 下載的官方 QR Code
-  // 此處網址備用（掃描後開啟 Bot 加好友頁面）
   const chatUrl = 'https://line.me/ti/p/' + handle;
   return {
     entry: chatUrl,
@@ -210,16 +310,144 @@ function getQRUrls() {
 }
 
 function qrImgUrl(data, size) {
-  return 'https://api.qrserver.com/v1/create-qr-code/?size=' + size + 'x' + size + '&data=' + encodeURIComponent(data) + '&margin=8';
+  return 'https://api.qrserver.com/v1/create-qr-code/?size=' + size + 'x' + size
+       + '&data=' + encodeURIComponent(data) + '&margin=8';
 }
 
-function pushVolunteerAlert(rec, giftTime) {
-  const targets = new Set();
-  (prop('VOLUNTEER_IDS') || '').split(',').map(s => s.trim()).filter(Boolean).forEach(id => targets.add(id));
-  (prop('ADMIN_IDS')     || '').split(',').map(s => s.trim()).filter(Boolean).forEach(id => targets.add(id));
-  const groupId = prop('NOTIFY_GROUP_ID');
-  if (groupId) targets.add(groupId);
-  targets.forEach(to => push(to, [msgVolGiftAlert(rec, giftTime)]));
+// ============================================================
+// Rich Menu（3格：取號 / 領贈品 / 後台管理）
+// ============================================================
+
+function setupRichMenu() {
+  const ui    = SpreadsheetApp.getUi();
+  const token = prop('LINE_CHANNEL_ACCESS_TOKEN');
+  const liff  = prop('LIFF_ID') || '';
+
+  const menuRes = UrlFetchApp.fetch('https://api.line.me/v2/bot/richmenu', {
+    method:  'post',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+    payload: JSON.stringify({
+      size:        { width: 2500, height: 843 },
+      selected:    true,
+      name:        '蓮潭8號主選單',
+      chatBarText: '📋 活動選單',
+      areas: [
+        // 取號（左1格）
+        {
+          bounds: { x: 0, y: 0, width: 833, height: 843 },
+          action: { type: 'postback', data: 'ACT=GET', displayText: '取得量血壓序號' },
+        },
+        // 領贈品（中1格）
+        {
+          bounds: { x: 833, y: 0, width: 834, height: 843 },
+          action: liff
+            ? { type: 'uri',      uri: 'https://liff.line.me/' + liff }
+            : { type: 'postback', data: 'ACT=GIFT', displayText: '領取贈品' },
+        },
+        // 後台管理（右1格）
+        {
+          bounds: { x: 1667, y: 0, width: 833, height: 843 },
+          action: { type: 'postback', data: 'ACT=STAFF', displayText: '後台管理' },
+        },
+      ],
+    }),
+    muteHttpExceptions: true,
+  });
+
+  const menuData = JSON.parse(menuRes.getContentText());
+  if (!menuData.richMenuId) {
+    ui.alert('❌ 建立失敗\n' + menuRes.getContentText());
+    return;
+  }
+  const menuId = menuData.richMenuId;
+
+  // 上傳圖片
+  const imgBlob = makeRichMenuImage();
+  const upRes = UrlFetchApp.fetch(
+    'https://api-data.line.me/v2/bot/richmenu/' + menuId + '/content',
+    { method: 'post',
+      headers: { 'Content-Type': 'image/png', 'Authorization': 'Bearer ' + token },
+      payload: imgBlob, muteHttpExceptions: true }
+  );
+
+  if (upRes.getResponseCode() !== 200) {
+    ui.alert('⚠️ 圖片上傳失敗，請至 LINE Official Account Manager 手動上傳圖片\nRich Menu ID: ' + menuId);
+    return;
+  }
+
+  // 設為預設
+  UrlFetchApp.fetch('https://api.line.me/v2/bot/user/all/richmenu/' + menuId, {
+    method: 'post', headers: { 'Authorization': 'Bearer ' + token }, muteHttpExceptions: true,
+  });
+
+  PropertiesService.getScriptProperties().setProperty('RICH_MENU_ID', menuId);
+  ui.alert('✅ 3格選單設定完成！\n\n加好友後底部出現：\n📋 取號 ｜ 🎁 領贈品 ｜ 🔧 後台管理');
+}
+
+function deleteRichMenu() {
+  const ui    = SpreadsheetApp.getUi();
+  const token = prop('LINE_CHANNEL_ACCESS_TOKEN');
+  const id    = prop('RICH_MENU_ID');
+  UrlFetchApp.fetch('https://api.line.me/v2/bot/user/all/richmenu', {
+    method: 'delete', headers: { 'Authorization': 'Bearer ' + token }, muteHttpExceptions: true,
+  });
+  if (id) {
+    UrlFetchApp.fetch('https://api.line.me/v2/bot/richmenu/' + id, {
+      method: 'delete', headers: { 'Authorization': 'Bearer ' + token }, muteHttpExceptions: true,
+    });
+    PropertiesService.getScriptProperties().deleteProperty('RICH_MENU_ID');
+  }
+  ui.alert('✅ 選單已移除');
+}
+
+// 產生 Rich Menu 圖片（3格紅底白字）
+function makeRichMenuImage() {
+  const cells = [
+    { text: '📋\n取號', x: 0,    w: 833 },
+    { text: '🎁\n領贈品', x: 833,  w: 834 },
+    { text: '🔧\n後台管理', x: 1667, w: 833 },
+  ];
+
+  // 用 Google Slides 建立 2500x843 比例的圖片
+  const pres   = SlidesApp.create('__LTAN8_RM__');
+  const slide  = pres.getSlides()[0];
+  const presId = pres.getId();
+  const W = 500, H = 169; // 比例 2500:843 ≈ 500:169（單位 pt）
+
+  // 全紅背景
+  slide.getBackground().setSolidFill('#C8102E');
+
+  // 分格線
+  const div1 = slide.insertLine(SlidesApp.LineCategory.STRAIGHT, 167, 0, 167, H);
+  div1.getLineFill().setSolidFill('#FFFFFF');
+  div1.setWeight(2);
+  const div2 = slide.insertLine(SlidesApp.LineCategory.STRAIGHT, 333, 0, 333, H);
+  div2.getLineFill().setSolidFill('#FFFFFF');
+  div2.setWeight(2);
+
+  // 每格文字
+  const positions = [
+    { x: 10,  w: 147, label: '📋\n取 號' },
+    { x: 177, w: 147, label: '🎁\n領贈品' },
+    { x: 343, w: 147, label: '🔧\n後台管理' },
+  ];
+  positions.forEach(function(c) {
+    const box = slide.insertTextBox(c.label, c.x, H * 0.1, c.w, H * 0.8);
+    const ts  = box.getText().getTextStyle();
+    ts.setFontSize(22).setBold(true).setForegroundColor('#FFFFFF');
+    box.getText().getParagraphStyle().setParagraphAlignment(SlidesApp.ParagraphAlignment.CENTER);
+  });
+
+  // 匯出 PNG
+  const pageId = slide.getObjectId();
+  const expUrl = 'https://docs.google.com/presentation/d/' + presId
+               + '/export/png?id=' + presId + '&pageid=' + pageId;
+  const blob = UrlFetchApp.fetch(expUrl, {
+    headers: { 'Authorization': 'Bearer ' + ScriptApp.getOAuthToken() },
+  }).getBlob().setName('rm.png').setContentType('image/png');
+
+  DriveApp.getFileById(presId).setTrashed(true);
+  return blob;
 }
 
 // ============================================================
@@ -233,7 +461,7 @@ function onOpen() {
     .addSeparator()
     .addItem('🔄 重設活動取號',     'showResetDialog')
     .addSeparator()
-    .addItem('📋 設定取號捷徑按鈕', 'setupRichMenu')
+    .addItem('📋 設定3格捷徑按鈕', 'setupRichMenu')
     .addItem('🗑️ 移除捷徑按鈕',    'deleteRichMenu')
     .addToUi();
 }
@@ -259,111 +487,13 @@ function showResetDialog() {
 }
 
 // ============================================================
-// Rich Menu（圖文選單）設定
-// ============================================================
-
-function setupRichMenu() {
-  const ui    = SpreadsheetApp.getUi();
-  const token = prop('LINE_CHANNEL_ACCESS_TOKEN');
-
-  // ── 1. 建立選單設定（1格全版按鈕）──
-  const menuRes = UrlFetchApp.fetch('https://api.line.me/v2/bot/richmenu', {
-    method:  'post',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-    payload: JSON.stringify({
-      size:        { width: 2500, height: 843 },
-      selected:    true,
-      name:        '蓮潭8號取號按鈕',
-      chatBarText: '📋 點我取號',
-      areas: [{
-        bounds: { x: 0, y: 0, width: 2500, height: 843 },
-        action: { type: 'postback', data: 'ACT=GET', displayText: '取得量血壓序號' },
-      }],
-    }),
-    muteHttpExceptions: true,
-  });
-
-  const menuData = JSON.parse(menuRes.getContentText());
-  if (!menuData.richMenuId) {
-    ui.alert('❌ 建立失敗\n' + menuRes.getContentText());
-    return;
-  }
-  const menuId = menuData.richMenuId;
-
-  // ── 2. 上傳按鈕圖片（自動產生紅底白字）──
-  let imgBlob;
-  try {
-    imgBlob = UrlFetchApp.fetch(
-      'https://dummyimage.com/2500x843/C8102E/FFFFFF.png&text=+%E9%BB%9E%E6%AD%A4%E5%8F%96%E5%BE%97%E4%BB%8A%E6%97%A5%E9%87%8F%E8%A1%80%E5%A3%93%E5%BA%8F%E8%99%9F+'
-    ).getBlob().setContentType('image/png');
-  } catch(e) {
-    ui.alert('⚠️ 圖片產生失敗，改用純色圖片');
-    imgBlob = makeSolidPng();
-  }
-
-  const uploadRes = UrlFetchApp.fetch(
-    'https://api-data.line.me/v2/bot/richmenu/' + menuId + '/content',
-    {
-      method:             'post',
-      headers:            { 'Content-Type': 'image/png', 'Authorization': 'Bearer ' + token },
-      payload:            imgBlob,
-      muteHttpExceptions: true,
-    }
-  );
-
-  if (uploadRes.getResponseCode() !== 200) {
-    ui.alert('⚠️ 圖片上傳失敗（' + uploadRes.getResponseCode() + '），請至 LINE Official Account Manager 手動上傳圖片\nRich Menu ID: ' + menuId);
-    return;
-  }
-
-  // ── 3. 設為所有用戶的預設選單 ──
-  UrlFetchApp.fetch('https://api.line.me/v2/bot/user/all/richmenu/' + menuId, {
-    method:             'post',
-    headers:            { 'Authorization': 'Bearer ' + token },
-    muteHttpExceptions: true,
-  });
-
-  // 儲存 ID 供日後刪除
-  PropertiesService.getScriptProperties().setProperty('RICH_MENU_ID', menuId);
-
-  ui.alert('✅ 取號捷徑按鈕設定完成！\n\n加好友後聊天室底部會自動出現\n「📋 點我取號」大按鈕\n點一下即可取得量血壓序號');
-}
-
-function deleteRichMenu() {
-  const ui    = SpreadsheetApp.getUi();
-  const token = prop('LINE_CHANNEL_ACCESS_TOKEN');
-  const id    = prop('RICH_MENU_ID');
-
-  // 取消預設
-  UrlFetchApp.fetch('https://api.line.me/v2/bot/user/all/richmenu', {
-    method: 'delete', headers: { 'Authorization': 'Bearer ' + token }, muteHttpExceptions: true,
-  });
-
-  // 刪除選單
-  if (id) {
-    UrlFetchApp.fetch('https://api.line.me/v2/bot/richmenu/' + id, {
-      method: 'delete', headers: { 'Authorization': 'Bearer ' + token }, muteHttpExceptions: true,
-    });
-    PropertiesService.getScriptProperties().deleteProperty('RICH_MENU_ID');
-  }
-
-  ui.alert('✅ 取號捷徑按鈕已移除');
-}
-
-// 備用：產生純色紅底 PNG Blob
-function makeSolidPng() {
-  // 最小合法 PNG：1x1 紅色，LINE 會自動 stretch
-  const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwADhQGAWjR9awAAAABJRU5ErkJggg==';
-  return Utilities.newBlob(Utilities.base64Decode(b64), 'image/png', 'rm.png');
-}
-
-// ============================================================
 // 初始化試算表
 // ============================================================
 
 function initSheets() {
   const ss2 = SpreadsheetApp.getActiveSpreadsheet();
 
+  // ── 取號紀錄 ──
   let qSheet = ss2.getSheetByName('取號紀錄');
   if (!qSheet) qSheet = ss2.insertSheet('取號紀錄');
   qSheet.clearContents();
@@ -371,52 +501,87 @@ function initSheets() {
   qSheet.getRange(1,1,1,qH.length).setValues([qH])
     .setBackground('#C8102E').setFontColor('#FFFFFF').setFontWeight('bold');
   qSheet.setFrozenRows(1);
-  [60,180,140,140,140,100,100].forEach((w,i) => qSheet.setColumnWidth(i+1, w));
+  [60,180,140,140,140,100,100].forEach(function(w,i){ qSheet.setColumnWidth(i+1,w); });
 
+  // ── 活動設定（所有設定集中在此）──
   let sSheet = ss2.getSheetByName('活動設定');
   if (!sSheet) sSheet = ss2.insertSheet('活動設定');
   sSheet.clearContents();
   const settings = [
-    ['設定項目','值','說明'],
-    ['活動名稱','蓮潭8號慈善會捐血活動',''],
-    ['活動地點','高雄市蓮潭',''],
-    ['注意事項','請攜帶健保卡',''],
+    ['設定項目',    '值',                    '說明'],
+    ['活動名稱',    '蓮潭8號慈善會捐血活動', '顯示在訊息中'],
+    ['活動日期',    todayStr2(),             'yyyy-MM-dd'],
+    ['活動狀態',    '開放',                  '開放 / 暫停 / 結束'],
+    ['開放取號時間','08:00',                 'HH:mm（24小時制）'],
+    ['結束取號時間','17:00',                 'HH:mm（24小時制）'],
+    ['每日取號上限','2',                     '每個LINE ID每日最多取號次數（管理員不限）'],
+    ['當前叫號',    '0',                     '志工叫到幾號（由叫號功能自動更新）'],
+    ['注意事項',    '請攜帶健保卡',          '取號成功訊息附帶顯示'],
   ];
   sSheet.getRange(1,1,settings.length,3).setValues(settings);
   sSheet.getRange(1,1,1,3).setBackground('#1E3A8A').setFontColor('#FFFFFF').setFontWeight('bold');
   sSheet.setFrozenRows(1);
+  sSheet.setColumnWidth(1,140); sSheet.setColumnWidth(2,200); sSheet.setColumnWidth(3,260);
+  // 活動狀態下拉選單
+  const statusRule = SpreadsheetApp.newDataValidation()
+    .requireValueInList(['開放','暫停','結束'], true).build();
+  sSheet.getRange('B4').setDataValidation(statusRule);
 
+  // ── 操作日誌 ──
   let lSheet = ss2.getSheetByName('操作日誌');
   if (!lSheet) lSheet = ss2.insertSheet('操作日誌');
   lSheet.clearContents();
   const lH = ['時間','操作者雜湊','操作類型','序號'];
   lSheet.getRange(1,1,1,lH.length).setValues([lH])
     .setBackground('#555555').setFontColor('#FFFFFF').setFontWeight('bold');
-  lSheet.setFrozenRows(1);
+  lSheet.setFrozenRows(1); lSheet.setColumnWidths(1,4,160);
 
+  // ── 儀表板 ──
   let dSheet = ss2.getSheetByName('儀表板');
   if (!dSheet) dSheet = ss2.insertSheet('儀表板');
   dSheet.clearContents();
-  const today = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
+  const today = todayStr2();
   const dash = [
     ['📊 活動儀表板','',''],
-    ['今日日期',today,''],
+    ['活動名稱','=活動設定!B2',''],
+    ['活動日期','=活動設定!B3',''],
+    ['活動狀態','=活動設定!B4',''],
+    ['開放時間','=活動設定!B5&" – "&活動設定!B6',''],
     ['','',''],
-    ['統計項目','人數','說明'],
-    ['已取號','=COUNTIF(取號紀錄!G:G,"'+today+'")','當日取號總人數'],
-    ['已領贈品','=COUNTIFS(取號紀錄!G:G,"'+today+'",取號紀錄!E:E,"<>")','已完成領取'],
-    ['尚未領取','=COUNTIFS(取號紀錄!G:G,"'+today+'",取號紀錄!E:E,"")','尚未領取贈品'],
-    ['','',''],
-    ['最新號碼','=IF(COUNTIF(取號紀錄!G:G,"'+today+'")=0,"—",MAXIFS(取號紀錄!A:A,取號紀錄!G:G,"'+today+'"))','今日最新序號'],
-    ['領取率(%)','=IFERROR(ROUND(COUNTIFS(取號紀錄!G:G,"'+today+'",取號紀錄!E:E,"<>")/COUNTIF(取號紀錄!G:G,"'+today+'")*100,1),0)',''],
+    ['統計項目','人數',''],
+    ['已取號',   '=COUNTIF(取號紀錄!G:G,"'+today+'")', ''],
+    ['已領贈品', '=COUNTIFS(取號紀錄!G:G,"'+today+'",取號紀錄!E:E,"<>")', ''],
+    ['尚未領取', '=COUNTIFS(取號紀錄!G:G,"'+today+'",取號紀錄!E:E,"")', ''],
+    ['最新號碼', '=IFERROR(MAXIFS(取號紀錄!A:A,取號紀錄!G:G,"'+today+'"),"—")', ''],
+    ['當前叫號', '=活動設定!B8',''],
+    ['等待人數', '=IFERROR(MAXIFS(取號紀錄!A:A,取號紀錄!G:G,"'+today+'")-活動設定!B8,"—")',''],
+    ['領取率(%)', '=IFERROR(ROUND(COUNTIFS(取號紀錄!G:G,"'+today+'",取號紀錄!E:E,"<>")/COUNTIF(取號紀錄!G:G,"'+today+'")*100,1),0)', ''],
   ];
   dSheet.getRange(1,1,dash.length,3).setValues(dash);
   dSheet.getRange(1,1,1,3).merge()
     .setBackground('#C8102E').setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(16).setHorizontalAlignment('center');
-  dSheet.getRange(4,1,1,3).setBackground('#1E3A8A').setFontColor('#FFFFFF').setFontWeight('bold');
+  dSheet.getRange(7,1,1,2).setBackground('#1E3A8A').setFontColor('#FFFFFF').setFontWeight('bold');
   dSheet.setColumnWidths(1,3,180);
 
-  SpreadsheetApp.getUi().alert('✅ 初始化完成！\n已建立：取號紀錄、活動設定、操作日誌、儀表板');
+  // ── 輪動狀態 ──
+  let rSheet = ss2.getSheetByName('輪動狀態');
+  if (!rSheet) rSheet = ss2.insertSheet('輪動狀態');
+  rSheet.clearContents();
+  const rH = ['序號','取號時間','狀態','備註'];
+  rSheet.getRange(1,1,1,rH.length).setValues([rH])
+    .setBackground('#1E3A8A').setFontColor('#FFFFFF').setFontWeight('bold');
+  rSheet.setFrozenRows(1);
+  // 公式：從取號紀錄產生輪動狀態
+  rSheet.getRange('A2').setFormula(
+    '=IFERROR(SORT(FILTER({取號紀錄!A:A,取號紀錄!C:C,IF(取號紀錄!E:E<>"","已領贈品",IF(取號紀錄!D:D<>"","捐血完成","等待中")),取號紀錄!F:F},取號紀錄!G:G="'+today+'"),1,TRUE),{"","","",""})'
+  );
+  rSheet.setColumnWidths(1,4,140);
+
+  SpreadsheetApp.getUi().alert('✅ 初始化完成！\n已建立：取號紀錄、活動設定、操作日誌、儀表板、輪動狀態\n\n請在「活動設定」工作表調整開放時間與每日取號上限');
+}
+
+function todayStr2() {
+  return Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
 }
 
 // ============================================================
@@ -427,20 +592,42 @@ function ss()         { return SpreadsheetApp.openById(prop('SPREADSHEET_ID')); 
 function sheetQueue() { return ss().getSheetByName(SHEET.QUEUE); }
 function sheetLog()   { return ss().getSheetByName(SHEET.LOG); }
 
-function getOrCreateNumber(lineId) {
+// 建立新取號（同一 LINE ID 今日可有多筆，受上限控制）
+function createNewNumber(lineId) {
   const hash  = hashId(lineId);
   const sheet = sheetQueue();
   const data  = sheet.getDataRange().getValues();
   const today = todayStr();
+  const n     = nextNumber(data, today);
+  sheet.appendRow([n, hash, new Date(), '', '', '', today]);
+  return { number: n };
+}
+
+// 計算今日此 LINE ID 已取號次數
+function countDailyNumbers(lineId) {
+  const hash  = hashId(lineId);
+  const data  = sheetQueue().getDataRange().getValues();
+  const today = todayStr();
+  let count   = 0;
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][COL.HASH] === hash && data[i][COL.DATE] === today) count++;
+  }
+  return count;
+}
+
+// 取得今日此 LINE ID 的所有取號紀錄
+function findAllByLineId(lineId) {
+  const hash  = hashId(lineId);
+  const sheet = sheetQueue();
+  const data  = sheet.getDataRange().getValues();
+  const today = todayStr();
+  const recs  = [];
   for (let i = 1; i < data.length; i++) {
     if (data[i][COL.HASH] === hash && data[i][COL.DATE] === today) {
-      const rec = parseRow(data[i], i + 1);
-      return { isNew: false, number: rec.number, statusText: statusText(rec) };
+      recs.push(parseRow(data[i], i + 1));
     }
   }
-  const n = nextNumber(data, today);
-  sheet.appendRow([n, hash, new Date(), '', '', '', today]);
-  return { isNew: true, number: n };
+  return recs;
 }
 
 function nextNumber(data, today) {
@@ -449,17 +636,6 @@ function nextNumber(data, today) {
     if (data[i][COL.DATE] === today && data[i][COL.NUM] > max) max = data[i][COL.NUM];
   }
   return max + 1;
-}
-
-function findByLineId(lineId) {
-  const hash  = hashId(lineId);
-  const sheet = sheetQueue();
-  const data  = sheet.getDataRange().getValues();
-  const today = todayStr();
-  for (let i = 1; i < data.length; i++) {
-    if (data[i][COL.HASH] === hash && data[i][COL.DATE] === today) return parseRow(data[i], i + 1);
-  }
-  return null;
 }
 
 function parseRow(row, rowIndex) {
@@ -495,9 +671,9 @@ function getTodayRecords() {
   const data  = sheetQueue().getDataRange().getValues();
   const today = todayStr();
   return data.slice(1)
-    .filter(r => r[COL.DATE] === today)
-    .map((r, i) => parseRow(r, i + 2))
-    .sort((a, b) => a.number - b.number);
+    .filter(function(r){ return r[COL.DATE] === today; })
+    .map(function(r, i){ return parseRow(r, i + 2); })
+    .sort(function(a, b){ return a.number - b.number; });
 }
 
 function logAction(lineId, action, number) {
@@ -515,7 +691,7 @@ function hashId(lineId) {
   const bytes = Utilities.computeDigest(
     Utilities.DigestAlgorithm.SHA_256, lineId + (prop('LINE_CHANNEL_SECRET') || 'salt')
   );
-  return bytes.map(b => ('0' + (b & 0xFF).toString(16)).slice(-2)).join('').substring(0, 20);
+  return bytes.map(function(b){ return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('').substring(0, 20);
 }
 
 function isStaff(lineId) {
@@ -523,7 +699,7 @@ function isStaff(lineId) {
 }
 
 function checkRole(lineId, key) {
-  return (prop(key) || '').split(',').map(s => s.trim()).filter(Boolean).includes(lineId);
+  return (prop(key) || '').split(',').map(function(s){ return s.trim(); }).filter(Boolean).includes(lineId);
 }
 
 function todayStr() {
@@ -535,8 +711,8 @@ function fmtTime(d) {
   return Utilities.formatDate(new Date(d), 'Asia/Taipei', 'HH:mm');
 }
 
-function pad(n) { return String(n).padStart(3, '0'); }
-function txt(t) { return { type: 'text', text: String(t) }; }
+function pad(n)  { return String(n).padStart(3, '0'); }
+function txt(t)  { return { type: 'text', text: String(t) }; }
 
 function statusText(rec) {
   return rec.giftCollected ? '已領贈品 🎁' : '已取號 🔢';
@@ -553,11 +729,10 @@ function progressBar(pct) {
 
 function reply(replyToken, messages) {
   const res = callLine('https://api.line.me/v2/bot/message/reply', {
-    replyToken: replyToken,
-    messages:   messages.slice(0, 5),
+    replyToken: replyToken, messages: messages.slice(0, 5),
   });
   if (res && res.getResponseCode() !== 200) {
-    console.error('reply error ' + res.getResponseCode() + ': ' + res.getContentText());
+    console.error('reply ' + res.getResponseCode() + ': ' + res.getContentText());
   }
 }
 
@@ -567,13 +742,10 @@ function push(to, messages) {
 
 function callLine(url, payload) {
   return UrlFetchApp.fetch(url, {
-    method:  'post',
-    headers: {
-      'Content-Type':  'application/json',
-      'Authorization': 'Bearer ' + prop('LINE_CHANNEL_ACCESS_TOKEN'),
-    },
-    payload:             JSON.stringify(payload),
-    muteHttpExceptions:  true,
+    method: 'post',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + prop('LINE_CHANNEL_ACCESS_TOKEN') },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true,
   });
 }
 
@@ -592,7 +764,7 @@ function row(label, value) {
     type: 'box', layout: 'horizontal', margin: 'sm',
     contents: [
       { type: 'text', text: label, size: 'sm', color: '#777777', flex: 3 },
-      { type: 'text', text: value, size: 'sm', weight: 'bold',   flex: 3, align: 'end' },
+      { type: 'text', text: String(value), size: 'sm', weight: 'bold', flex: 3, align: 'end' },
     ],
   };
 }
@@ -619,7 +791,7 @@ function bubbleSimple(title, body, color) {
 }
 
 // ============================================================
-// Flex Message 訊息（使用 LINE 安全支援的格式）
+// Flex Message 訊息
 // ============================================================
 
 function msgWelcome() {
@@ -632,7 +804,7 @@ function msgWelcome() {
         type: 'box', layout: 'vertical', paddingAll: 'lg',
         contents: [
           { type: 'text', text: '感謝您參與捐血活動！', weight: 'bold', size: 'md' },
-          { type: 'text', text: '請點選下方按鈕取得今日量血壓序號',
+          { type: 'text', text: '請點選下方按鈕或底部選單取得今日量血壓序號',
             size: 'sm', color: '#666666', wrap: true, margin: 'md' },
         ],
       },
@@ -647,7 +819,8 @@ function msgWelcome() {
   };
 }
 
-function msgNumberCard(number) {
+function msgNumberCard(number, s) {
+  const note = s && s.note ? s.note : '';
   return {
     type: 'flex', altText: '量血壓序號：' + pad(number),
     contents: {
@@ -661,9 +834,9 @@ function msgNumberCard(number) {
           { type: 'text', text: todayStr(), size: 'xs', color: '#BBBBBB', align: 'center', margin: 'xs' },
           { type: 'separator', margin: 'xl' },
           { type: 'text', text: '⚠️ 請截圖保存此號碼', size: 'xs', color: '#999999', align: 'center', margin: 'md' },
-          { type: 'text', text: '捐血完成後至贈品區掃描「贈品核驗QR」領取贈品',
+          { type: 'text', text: '捐血完成後請至贈品區掃描「贈品核驗QR」',
             size: 'xs', color: '#C8102E', wrap: true, align: 'center', margin: 'sm', weight: 'bold' },
-        ],
+        ].concat(note ? [{ type: 'text', text: '📌 ' + note, size: 'xs', color: '#888888', wrap: true, align: 'center', margin: 'sm' }] : []),
       },
     },
   };
@@ -698,8 +871,10 @@ function msgFlowSteps() {
   };
 }
 
-function msgVolunteerMenu(stats) {
-  const pct = stats.total > 0 ? Math.round(stats.gifts / stats.total * 100) : 0;
+function msgVolunteerMenu(stats, s) {
+  const pct    = stats.total > 0 ? Math.round(stats.gifts / stats.total * 100) : 0;
+  const curNum = s ? s.curNum : 0;
+  const waiting = stats.maxNum - curNum;
   return {
     type: 'flex', altText: '志工選單｜取號' + stats.total + '人',
     contents: {
@@ -708,26 +883,34 @@ function msgVolunteerMenu(stats) {
       body: {
         type: 'box', layout: 'vertical', paddingAll: 'lg', spacing: 'sm',
         contents: [
-          row('🔢 最新號碼', stats.maxNum ? pad(stats.maxNum) : '—'),
-          row('👥 已取號',   stats.total + ' 人'),
-          row('🎁 已領贈品', stats.gifts + ' 人'),
+          row('🔢 最新號碼',  stats.maxNum ? pad(stats.maxNum) : '—'),
+          row('📢 當前叫號',  curNum ? pad(curNum) : '—'),
+          row('⏳ 等待人數',  waiting > 0 ? waiting + ' 人' : '—'),
+          row('👥 已取號',    stats.total + ' 人'),
+          row('🎁 已領贈品',  stats.gifts + ' 人'),
           { type: 'separator', margin: 'md' },
           { type: 'text', text: '領取率 ' + progressBar(pct), size: 'xs', color: '#666666', margin: 'sm', wrap: true },
+          s && s.status !== '開放'
+            ? { type: 'text', text: '⚠️ 系統狀態：' + s.status, size: 'xs', color: '#CC0000', margin: 'sm', weight: 'bold' }
+            : { type: 'text', text: '🟢 系統狀態：開放', size: 'xs', color: '#006600', margin: 'sm' },
         ],
       },
       footer: {
         type: 'box', layout: 'vertical', paddingAll: 'md', spacing: 'sm',
         contents: [
-          btn('📊 完整儀表板', 'ACT=DASHBOARD', '#1E3A8A'),
-          btn('📋 今日名單',   'ACT=LIST',      '#555555'),
+          btn('📊 完整儀表板',  'ACT=DASHBOARD', '#1E3A8A'),
+          btn('🔄 輪動狀態',   'ACT=ROTATION',  '#555555'),
+          btn('📋 今日名單',   'ACT=LIST',      '#777777'),
         ],
       },
     },
   };
 }
 
-function msgDashboard(stats) {
+function msgDashboard(stats, s) {
   const pct = stats.total > 0 ? Math.round(stats.gifts / stats.total * 100) : 0;
+  const curNum  = s ? s.curNum : 0;
+  const waiting = Math.max(0, stats.maxNum - curNum);
   return {
     type: 'flex', altText: '儀表板：取號' + stats.total + '，領取' + stats.gifts,
     contents: {
@@ -736,13 +919,53 @@ function msgDashboard(stats) {
       body: {
         type: 'box', layout: 'vertical', paddingAll: 'lg',
         contents: [
-          row('🔢 今日最新號碼', stats.maxNum ? pad(stats.maxNum) : '—'),
+          row('🟢 系統狀態',  s ? s.status : '—'),
+          row('⏰ 開放時間',  s ? s.openTime + ' – ' + s.closeTime : '—'),
+          row('📊 每日上限',  s ? s.dailyLimit + ' 次/人' : '—'),
           { type: 'separator', margin: 'md' },
-          row('👥 已取號',   stats.total + ' 人'),
-          row('🎁 已領贈品', stats.gifts + ' 人'),
-          row('⏳ 尚未領取', (stats.total - stats.gifts) + ' 人'),
+          row('🔢 最新號碼',  stats.maxNum ? pad(stats.maxNum) : '—'),
+          row('📢 當前叫號',  curNum ? pad(curNum) : '—'),
+          row('⏳ 等待人數',  waiting + ' 人'),
+          { type: 'separator', margin: 'md' },
+          row('👥 已取號',    stats.total + ' 人'),
+          row('🎁 已領贈品',  stats.gifts + ' 人'),
+          row('📉 尚未領取',  (stats.total - stats.gifts) + ' 人'),
           { type: 'separator', margin: 'md' },
           { type: 'text', text: '領取率 ' + progressBar(pct), size: 'sm', color: '#555555', margin: 'sm', wrap: true },
+        ],
+      },
+    },
+  };
+}
+
+function msgRotation(stats, s) {
+  const curNum = s ? s.curNum : 0;
+  const next   = curNum + 1;
+  const waiting = Math.max(0, stats.maxNum - curNum);
+  return {
+    type: 'flex', altText: '輪動狀態｜現在叫號 ' + pad(curNum),
+    contents: {
+      type: 'bubble',
+      header: hdr('🔄 號碼輪動狀態', stats.date, '#555555'),
+      body: {
+        type: 'box', layout: 'vertical', paddingAll: 'lg',
+        contents: [
+          { type: 'text', text: '📢 當前叫號', size: 'sm', color: '#888888', align: 'center' },
+          { type: 'text', text: curNum > 0 ? pad(curNum) : '—', size: '5xl', weight: 'bold', color: '#1E3A8A', align: 'center', margin: 'sm' },
+          { type: 'separator', margin: 'md' },
+          row('🔢 最新號碼', stats.maxNum ? pad(stats.maxNum) : '—'),
+          row('⏳ 等待人數', waiting + ' 人'),
+          row('👥 已取號',   stats.total + ' 人'),
+          row('🎁 已領贈品', stats.gifts + ' 人'),
+          { type: 'separator', margin: 'md' },
+          { type: 'text', text: '下方按鈕叫下一號', size: 'xs', color: '#888888', align: 'center', margin: 'sm' },
+        ],
+      },
+      footer: {
+        type: 'box', layout: 'vertical', paddingAll: 'md', spacing: 'sm',
+        contents: [
+          btn('📢 叫號 ' + pad(next), 'ACT=CALL&N=' + next, '#1E3A8A'),
+          btn('📊 重整儀表板', 'ACT=ROTATION', '#555555'),
         ],
       },
     },
@@ -764,13 +987,9 @@ function msgList(records) {
         type: 'box', layout: 'horizontal', paddingAll: 'lg',
         contents: [
           { type: 'box', layout: 'vertical', flex: 1,
-            contents: lines.slice(0, half).map(function(l) {
-              return { type: 'text', text: l, size: 'xs', color: '#333333', margin: 'xs' };
-            }) },
+            contents: lines.slice(0, half).map(function(l){ return { type: 'text', text: l, size: 'xs', color: '#333333', margin: 'xs' }; }) },
           { type: 'box', layout: 'vertical', flex: 1,
-            contents: lines.slice(half).map(function(l) {
-              return { type: 'text', text: l, size: 'xs', color: '#333333', margin: 'xs' };
-            }) },
+            contents: lines.slice(half).map(function(l){ return { type: 'text', text: l, size: 'xs', color: '#333333', margin: 'xs' }; }) },
         ],
       },
       footer: {
@@ -846,37 +1065,6 @@ function msgParticipantVerified(number) {
   };
 }
 
-function msgVolGiftAlert(rec, giftTime) {
-  const t = fmtTime(giftTime || new Date());
-  return {
-    type: 'flex',
-    altText: '🔔 贈品核驗通知｜號碼牌 ' + pad(rec.number) + '｜' + t,
-    contents: {
-      type: 'bubble',
-      header: hdr('🔔 贈品核驗通知', '請核對實體愛心小卡後發贈品', '#006600'),
-      body: {
-        type: 'box', layout: 'vertical', paddingAll: 'lg', spacing: 'md',
-        contents: [
-          { type: 'text', text: '✅ 核驗通過', weight: 'bold', size: 'xl', color: '#006600', align: 'center' },
-          { type: 'text', text: '號碼牌號碼', size: 'xs', color: '#888888', align: 'center' },
-          { type: 'text', text: pad(rec.number), size: '5xl', weight: 'bold', color: '#006600', align: 'center' },
-          { type: 'text', text: '核驗時間 ' + t, size: 'xs', color: '#888888', align: 'center' },
-          { type: 'separator', margin: 'md' },
-          row('📋 取號時間', fmtTime(rec.regTime)),
-          row('🕐 核驗時間', t),
-          { type: 'separator', margin: 'md' },
-          { type: 'box', layout: 'vertical', backgroundColor: '#FFFBE6', paddingAll: 'md',
-            contents: [
-              { type: 'text', text: '⚠️ 雙重防偽確認', size: 'xs', weight: 'bold', color: '#B8860B' },
-              { type: 'text', text: '① 實體愛心小卡有色筆劃線', size: 'xs', color: '#555555', margin: 'xs', wrap: true },
-              { type: 'text', text: '② 號碼與後端紀錄吻合', size: 'xs', color: '#555555', margin: 'xs', wrap: true },
-            ] },
-        ],
-      },
-    },
-  };
-}
-
 function msgResetConfirm() {
   const s = getStats();
   return {
@@ -888,7 +1076,7 @@ function msgResetConfirm() {
         type: 'box', layout: 'vertical', paddingAll: 'lg',
         contents: [
           { type: 'text', text: '將清除以下資料：', weight: 'bold', size: 'sm', color: '#CC0000' },
-          { type: 'text', text: '• 已取號：' + s.total + ' 人\n• 已領贈品：' + s.gifts + ' 人\n• 所有取號紀錄',
+          { type: 'text', text: '• 已取號：' + s.total + ' 人\n• 已領贈品：' + s.gifts + ' 人\n• 所有取號紀錄\n• 當前叫號歸零',
             size: 'sm', color: '#555555', margin: 'md', wrap: true },
           { type: 'separator', margin: 'lg' },
           { type: 'text', text: '清除後序號從 001 重新開始，無法復原。',
