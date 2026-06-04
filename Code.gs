@@ -13,7 +13,10 @@ const SHEET = {
   ROTATION: '輪動狀態',
   BACKUP:   '歷史備份',
   PERM:     '權限管理',
+  APPLY:    '申請名冊',
 };
+
+const ACOL = { TIME:0, LID:1, NAME:2, PHONE:3, MEMBER:4, ROLE:5, STATUS:6, DONE_AT:7 };
 
 const COL = {
   NUM:       0,  // A 序號
@@ -83,6 +86,7 @@ function handleText(event, lineId, text) {
   if (text.startsWith('加志工 '))   return cmdAddPerm(event, lineId, text.slice(4).trim(), '志工');
   if (text.startsWith('加管理者 ')) return cmdAddPerm(event, lineId, text.slice(5).trim(), '管理者');
   if (text.startsWith('移除 '))     return cmdRemovePerm(event, lineId, text.slice(3).trim());
+  if (text.startsWith('申請志工') || text.startsWith('申請管理者')) return cmdSubmitApplication(event, lineId, text);
   reply(event.replyToken, [msgWelcome()]);
 }
 
@@ -214,7 +218,7 @@ function cmdMyNumber(event, lineId) {
 }
 
 function cmdVolMenu(event, lineId) {
-  if (!isStaff(lineId)) return reply(event.replyToken, [msgWelcome()]);
+  if (!isStaff(lineId)) return reply(event.replyToken, [msgApplyGuide()]);
   const s    = getSettings();
   const st   = getStats();
   st._isAdmin = isAdmin(lineId);
@@ -319,6 +323,132 @@ function getAdminData() {
 // 輕量版：只回傳統計，側欄快速載入用
 function getAdminStats() {
   return { stats: getStats(), settings: getSettings(), urls: getQRUrls() };
+}
+
+// ============================================================
+// 申請名冊
+// ============================================================
+
+function sheetApply() { return ss().getSheetByName(SHEET.APPLY); }
+
+function ensureApplySheet() {
+  const db = ss();
+  let sh = db.getSheetByName(SHEET.APPLY);
+  if (!sh) {
+    sh = db.insertSheet(SHEET.APPLY);
+    const h = ['申請時間','LINE_ID','姓名','電話','是否會員','申請角色','狀態','處理時間'];
+    sh.getRange(1,1,1,h.length).setValues([h])
+      .setBackground('#333333').setFontColor('#FFFFFF').setFontWeight('bold');
+    sh.setFrozenRows(1);
+    [160,220,100,120,80,80,80,160].forEach(function(w,i){ sh.setColumnWidth(i+1,w); });
+    const statusRule = SpreadsheetApp.newDataValidation()
+      .requireValueInList(['待審核','已核准','已拒絕'], true).build();
+    sh.getRange('G2:G200').setDataValidation(statusRule);
+  }
+  return sh;
+}
+
+function saveApplication(lineId, role, name, phone, member) {
+  const sh   = ensureApplySheet();
+  const data = sh.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][ACOL.LID] === lineId && data[i][ACOL.STATUS] === '待審核') {
+      sh.getRange(i+1, ACOL.NAME+1).setValue(name);
+      sh.getRange(i+1, ACOL.PHONE+1).setValue(phone);
+      sh.getRange(i+1, ACOL.MEMBER+1).setValue(member);
+      sh.getRange(i+1, ACOL.ROLE+1).setValue(role);
+      sh.getRange(i+1, ACOL.TIME+1).setValue(new Date());
+      return { ok: true, updated: true };
+    }
+  }
+  sh.appendRow([new Date(), lineId, name, phone, member, role, '待審核', '']);
+  return { ok: true, updated: false };
+}
+
+function getApplications() {
+  const sh = sheetApply();
+  if (!sh) return [];
+  const data = sh.getDataRange().getValues();
+  return data.slice(1).filter(function(r){ return r[ACOL.LID]; }).map(function(r){
+    return {
+      lineId:    r[ACOL.LID],
+      name:      r[ACOL.NAME]   || '',
+      phone:     r[ACOL.PHONE]  || '',
+      member:    r[ACOL.MEMBER] || '',
+      role:      r[ACOL.ROLE]   || '志工',
+      status:    r[ACOL.STATUS] || '待審核',
+      appliedAt: r[ACOL.TIME]   ? fmtTime(r[ACOL.TIME]) : '',
+    };
+  });
+}
+
+function approveApplication(lineId) {
+  const sh = sheetApply();
+  if (!sh) return { ok: false, msg: '申請名冊不存在' };
+  const data = sh.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][ACOL.LID] === lineId && data[i][ACOL.STATUS] === '待審核') {
+      const role = data[i][ACOL.ROLE] || '志工';
+      const name = data[i][ACOL.NAME] || '';
+      sh.getRange(i+1, ACOL.STATUS+1).setValue('已核准');
+      sh.getRange(i+1, ACOL.DONE_AT+1).setValue(new Date());
+      addPermission(lineId, role, name);
+      try { push(lineId, [bubbleSimple('✅ 申請核准', '您的「' + role + '」申請已核准！\n歡迎加入蓮潭8號慈善會服務團隊 🙏', '#006600')]); } catch(e){}
+      logAction('admin', '核准申請:' + role, lineId.substring(0,8));
+      return { ok: true, msg: name + ' 已核准為' + role };
+    }
+  }
+  return { ok: false, msg: '找不到待審核申請' };
+}
+
+function rejectApplication(lineId) {
+  const sh = sheetApply();
+  if (!sh) return { ok: false, msg: '申請名冊不存在' };
+  const data = sh.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][ACOL.LID] === lineId && data[i][ACOL.STATUS] === '待審核') {
+      const name = data[i][ACOL.NAME] || '';
+      sh.getRange(i+1, ACOL.STATUS+1).setValue('已拒絕');
+      sh.getRange(i+1, ACOL.DONE_AT+1).setValue(new Date());
+      try { push(lineId, [bubbleSimple('申請未通過', '很抱歉，您的志工申請未通過審核\n如有疑問請洽現場工作人員', '#888888')]); } catch(e){}
+      logAction('admin', '拒絕申請', lineId.substring(0,8));
+      return { ok: true, msg: name + ' 申請已拒絕' };
+    }
+  }
+  return { ok: false, msg: '找不到待審核申請' };
+}
+
+function getAdminLineIds() {
+  const fromProps = (prop('ADMIN_IDS') || '').split(',').map(function(s){return s.trim();}).filter(Boolean);
+  const sheet = getPermSheet();
+  if (!sheet) return fromProps;
+  const data  = sheet.getDataRange().getValues();
+  const fromSheet = data.slice(1).filter(function(r){ return r[1]==='管理者'&&r[0]; }).map(function(r){return r[0];});
+  return fromProps.concat(fromSheet).filter(function(v,i,a){return a.indexOf(v)===i;});
+}
+
+function notifyAdmins(title, body) {
+  getAdminLineIds().forEach(function(id) {
+    try { push(id, [bubbleSimple(title, body, '#1E3A8A')]); } catch(e) {}
+  });
+}
+
+// ── 申請表單指引（LINE Bot）──
+function cmdSubmitApplication(event, lineId, text) {
+  const lines = text.split('\n').map(function(l){return l.trim();}).filter(Boolean);
+  if (lines.length < 4) {
+    return reply(event.replyToken, [bubbleSimple('⚠️ 請完整填寫',
+      '格式（每行一項）：\n申請志工\n您的姓名\n聯絡電話\n是否本會會員（是/否）', '#CC6600')]);
+  }
+  const role   = lines[0].startsWith('申請管理者') ? '管理者' : '志工';
+  const name   = lines[1];
+  const phone  = lines[2];
+  const member = lines[3];
+  saveApplication(lineId, role, name, phone, member);
+  notifyAdmins('📋 新' + role + '申請', '姓名：' + name + '\n電話：' + phone + '\n會員：' + member + '\n\n請至管理後台審核');
+  reply(event.replyToken, [bubbleSimple('✅ 申請已送出',
+    '申請角色：' + role + '\n姓名：' + name + '\n電話：' + phone +
+    '\n\n管理者審核後將以 LINE 通知您，請耐心等候。', '#006600')]);
 }
 
 // ── 權限管理（admin.html 呼叫）──
@@ -821,7 +951,17 @@ function initSheets() {
   bkSheet.setFrozenRows(1);
   bkSheet.setColumnWidths(1, 9, 150);
 
-  SpreadsheetApp.getUi().alert('✅ 初始化完成！\n已建立：取號紀錄、活動設定、操作日誌、儀表板、輪動狀態、歷史備份\n\n請在「活動設定」工作表調整開放時間與每日取號上限');
+  // ── 申請名冊 ──
+  let apSheet = ss2.getSheetByName('申請名冊');
+  if (!apSheet) apSheet = ss2.insertSheet('申請名冊');
+  apSheet.clearContents();
+  const apH = ['申請時間','LINE_ID','姓名','電話','是否會員','申請角色','狀態','處理時間'];
+  apSheet.getRange(1,1,1,apH.length).setValues([apH])
+    .setBackground('#333333').setFontColor('#FFFFFF').setFontWeight('bold');
+  apSheet.setFrozenRows(1);
+  [160,220,100,120,80,80,80,160].forEach(function(w,i){ apSheet.setColumnWidth(i+1,w); });
+
+  SpreadsheetApp.getUi().alert('✅ 初始化完成！\n已建立：取號紀錄、活動設定、操作日誌、儀表板、輪動狀態、歷史備份、權限管理、申請名冊\n\n請在「活動設定」工作表調整開放時間與每日取號上限');
 }
 
 function todayStr2() {
@@ -1087,6 +1227,44 @@ function bubbleSimple(title, body, color) {
 // ============================================================
 // Flex Message 訊息
 // ============================================================
+
+function msgApplyGuide() {
+  return {
+    type: 'flex', altText: '申請成為志工或管理者',
+    contents: {
+      type: 'bubble',
+      header: hdr('🎯 申請志工／管理者', '蓮潭8號慈善會', '#1E3A8A'),
+      body: {
+        type: 'box', layout: 'vertical', paddingAll: 'lg',
+        contents: [
+          { type: 'text', text: '您尚未具備志工權限', weight: 'bold', size: 'md', color: '#333333' },
+          { type: 'text', text: '請依下列格式，每行一項，直接回傳此對話框：',
+            size: 'xs', color: '#888888', wrap: true, margin: 'sm' },
+          { type: 'separator', margin: 'md' },
+          { type: 'box', layout: 'vertical', margin: 'md', paddingAll: 'md',
+            backgroundColor: '#EEF2FF', cornerRadius: '10px',
+            contents: [
+              { type: 'text', text: '申請志工', size: 'sm', color: '#1E3A8A', weight: 'bold' },
+              { type: 'text', text: '（您的姓名）',    size: 'sm', color: '#555555' },
+              { type: 'text', text: '（聯絡電話）',    size: 'sm', color: '#555555' },
+              { type: 'text', text: '（是/否 本會會員）', size: 'sm', color: '#555555' },
+            ]
+          },
+          { type: 'text', text: '申請管理者：第一行改為「申請管理者」',
+            size: 'xxs', color: '#AAAAAA', wrap: true, margin: 'sm' },
+        ],
+      },
+      footer: {
+        type: 'box', layout: 'vertical', paddingAll: 'md',
+        contents: [
+          { type: 'button', height: 'sm', style: 'primary', color: '#1E3A8A',
+            action: { type: 'message', label: '📝 點此開始填寫申請',
+              text: '申請志工\n（請改為您的姓名）\n（請填入電話）\n（是否本會會員：是/否）' } },
+        ],
+      },
+    },
+  };
+}
 
 function msgWelcome() {
   return {

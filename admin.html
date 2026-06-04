@@ -121,6 +121,14 @@
     </div>
   </div>
 
+  <!-- 申請名冊 -->
+  <div class="card">
+    <div class="card-head">📋 申請名冊</div>
+    <div class="card-body" id="apply-area">
+      <div class="loading"><div class="spinner"></div>讀取中…</div>
+    </div>
+  </div>
+
   <!-- 權限管理 -->
   <div class="card">
     <div class="card-head">👤 權限管理（志工 / 管理者）</div>
@@ -399,9 +407,82 @@ function doRemovePerm(lineId) {
     .removePermission(lineId);
 }
 
+// ── 申請名冊 ──
+function loadApplications() {
+  document.getElementById('apply-area').innerHTML = '<div class="loading"><div class="spinner"></div>讀取中…</div>';
+  google.script.run
+    .withSuccessHandler(renderApplications)
+    .withFailureHandler(function(e) {
+      document.getElementById('apply-area').innerHTML = '<p style="color:red;font-size:12px">讀取失敗：' + (e && e.message) + '</p>';
+    })
+    .getApplications();
+}
+
+function renderApplications(apps) {
+  var el = document.getElementById('apply-area');
+  if (!apps || !apps.length) {
+    el.innerHTML = '<p style="color:#999;font-size:13px;text-align:center;padding:12px">尚無申請記錄</p>';
+    return;
+  }
+  var pending = apps.filter(function(a){ return a.status === '待審核'; });
+  var done    = apps.filter(function(a){ return a.status !== '待審核'; });
+  var html = '';
+  if (pending.length) {
+    html += '<div style="font-weight:700;font-size:13px;color:#C8102E;margin-bottom:8px">⏳ 待審核（' + pending.length + '）</div>';
+    pending.forEach(function(a){ html += applyRow(a, true); });
+  }
+  if (done.length) {
+    html += '<div style="font-weight:700;font-size:12px;color:#aaa;margin:12px 0 6px">已處理（' + done.length + '）</div>';
+    done.forEach(function(a){ html += applyRow(a, false); });
+  }
+  el.innerHTML = html;
+}
+
+function applyRow(a, showBtn) {
+  var sc = a.status==='已核准'?'#006600':a.status==='已拒絕'?'#aaa':'#CC6600';
+  var rb = a.role==='管理者'
+    ? '<span style="background:#C8102E;color:#fff;border-radius:4px;padding:1px 5px;font-size:10px">管理者</span>'
+    : '<span style="background:#1E3A8A;color:#fff;border-radius:4px;padding:1px 5px;font-size:10px">志工</span>';
+  var btns = showBtn
+    ? '<div style="display:flex;gap:6px;margin-top:8px">' +
+        '<button onclick="doApprove(\'' + a.lineId + '\')" style="flex:1;padding:6px;background:#006600;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer">✅ 核准</button>' +
+        '<button onclick="doReject(\'' + a.lineId + '\')"  style="flex:1;padding:6px;background:#888;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer">❌ 拒絕</button>' +
+      '</div>' : '';
+  return '<div style="border:1px solid #eee;border-radius:10px;padding:10px 12px;margin-bottom:8px">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center">' +
+      '<span>' + rb + ' <b style="font-size:14px">' + (a.name||'—') + '</b> <span style="font-size:11px;color:#888">' + (a.phone||'') + '</span></span>' +
+      '<span style="font-size:11px;color:' + sc + ';font-weight:600">' + a.status + '</span>' +
+    '</div>' +
+    '<div style="font-size:11px;color:#bbb;margin-top:2px">會員：' + (a.member||'—') + '　' + a.appliedAt + '</div>' +
+    btns + '</div>';
+}
+
+function doApprove(lineId) {
+  if (!confirm('確定核准此申請？')) return;
+  google.script.run
+    .withSuccessHandler(function(r) {
+      showToast(r.ok ? '✅ ' + r.msg : '❌ ' + r.msg);
+      if (r.ok) { loadApplications(); loadPerms(); }
+    })
+    .withFailureHandler(function(e){ showToast('❌ '+(e&&e.message)); })
+    .approveApplication(lineId);
+}
+
+function doReject(lineId) {
+  if (!confirm('確定拒絕此申請？')) return;
+  google.script.run
+    .withSuccessHandler(function(r) {
+      showToast(r.ok ? '✅ 已拒絕' : '❌ ' + r.msg);
+      if (r.ok) loadApplications();
+    })
+    .withFailureHandler(function(e){ showToast('❌ '+(e&&e.message)); })
+    .rejectApplication(lineId);
+}
+
 // ── 頁面啟動 ──
 loadStats();
 loadPerms();
+loadApplications();
 </script>
 </body>
 </html>
