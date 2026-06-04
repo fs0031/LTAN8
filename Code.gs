@@ -730,7 +730,14 @@ function todayStr2() {
 // 資料層
 // ============================================================
 
-function ss()         { return SpreadsheetApp.openById(prop('SPREADSHEET_ID')); }
+function ss() {
+  const id = prop('SPREADSHEET_ID');
+  if (id) {
+    try { return SpreadsheetApp.openById(id); } catch(e) { /* fall through */ }
+  }
+  // 從 Sheets 側欄呼叫時，直接用目前開啟的試算表
+  return SpreadsheetApp.getActiveSpreadsheet();
+}
 function sheetQueue() { return ss().getSheetByName(SHEET.QUEUE); }
 function sheetLog()   { return ss().getSheetByName(SHEET.LOG); }
 

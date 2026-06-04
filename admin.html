@@ -175,7 +175,10 @@ google.script.run
     renderQR(data.qr);
   })
   .withFailureHandler(function(e) {
-    document.getElementById('stat-area').innerHTML = '<p style="color:red">讀取失敗：' + e.message + '</p>';
+    document.getElementById('stat-area').innerHTML =
+      '<p style="color:red;padding:12px">❌ 讀取失敗：' + (e.message || e) +
+      '<br><br>請確認 Script Properties 已設定 <b>SPREADSHEET_ID</b></p>';
+    document.getElementById('qr-area').innerHTML = '';
   })
   .getAdminData();
 
