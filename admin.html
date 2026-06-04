@@ -190,12 +190,11 @@ function loadStats() {
     .withSuccessHandler(function(d) {
       try {
         clearTimeout(_statTimer);
-        if (!d)        { showErr('回傳為空'); return; }
-        if (!d.stats)  { showErr('stats 欄位遺失：' + JSON.stringify(d).substring(0,200)); return; }
-        adminData = d;
-        document.getElementById('top-date').textContent = '活動日期：' + (d.stats.date || '—');
-        renderStats(d.stats);
-        renderURLs(d.urls || {});
+        if (!d) { showErr('回傳為空 — 請確認 Code.gs 已儲存'); return; }
+        adminData = { stats: d };
+        document.getElementById('top-date').textContent = '活動日期：' + (d.date || '—');
+        renderStats(d);
+        renderURLs(null);   // URL 區先略過
       } catch(ex) {
         showErr('顯示錯誤：' + ex.message);
       }
@@ -204,7 +203,7 @@ function loadStats() {
       clearTimeout(_statTimer);
       showErr('GAS 錯誤：' + ((e && e.message) || String(e)));
     })
-    .getAdminStats();
+    .getStats();   // 改呼叫原本就存在的函式
 }
 
 // ── 統計渲染 ──
