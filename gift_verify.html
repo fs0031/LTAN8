@@ -193,50 +193,74 @@
 <script>
 const LIFF_ID = '<?= liffId ?>';
 
+let _timer = null;
+
 function show(id) {
-  ['view-loading','view-ok','view-already','view-error'].forEach(v => {
+  ['view-loading','view-ok','view-already','view-error'].forEach(function(v) {
     document.getElementById(v).classList.toggle('hidden', v !== id);
   });
 }
 
+function clearTimer() { if (_timer) { clearTimeout(_timer); _timer = null; } }
+
+function showErr(title, msg) {
+  clearTimer();
+  document.getElementById('err-title').textContent = title;
+  document.getElementById('err-msg').textContent   = msg;
+  show('view-error');
+}
+
 function onResult(r) {
+  clearTimer();
   if (r.status === 'ok') {
-    document.getElementById('ok-number').textContent  = r.number;
-    document.getElementById('ok-regtime').textContent = r.regTime;
-    document.getElementById('ok-bptime').textContent  = r.bpTime;
-    document.getElementById('ok-gifttime').textContent = r.giftTime;
+    document.getElementById('ok-number').textContent   = r.number;
+    document.getElementById('ok-regtime').textContent  = r.regTime  || '—';
+    document.getElementById('ok-bptime').textContent   = r.bpTime   || '—';
+    document.getElementById('ok-gifttime').textContent = r.giftTime || '—';
     show('view-ok');
   } else if (r.status === 'already') {
     document.getElementById('already-number').textContent = r.number;
     document.getElementById('already-time').textContent   = r.time;
     show('view-already');
   } else {
-    document.getElementById('err-title').textContent = r.status === 'notfound' ? '查無取號紀錄' : '核驗失敗';
-    document.getElementById('err-msg').textContent   = r.msg || '請洽現場志工';
-    show('view-error');
+    showErr(
+      r.status === 'notfound' ? '查無取號紀錄' : '核驗失敗',
+      r.msg || '請洽現場志工'
+    );
   }
 }
 
 function onError(err) {
-  document.getElementById('err-title').textContent = '系統錯誤';
-  document.getElementById('err-msg').textContent   = '請稍候再試，或洽現場志工';
-  show('view-error');
   console.error(err);
+  showErr('系統錯誤', '請關閉後重新開啟，或洽現場志工');
 }
 
-liff.init({ liffId: LIFF_ID })
-  .then(() => {
-    if (!liff.isLoggedIn()) { liff.login(); return; }
-    return liff.getProfile();
-  })
-  .then(profile => {
-    if (!profile) return;
-    google.script.run
-      .withSuccessHandler(onResult)
-      .withFailureHandler(onError)
-      .verifyAndCollectGift(profile.userId);
-  })
-  .catch(onError);
+// ── 啟動 ──
+if (!LIFF_ID) {
+  showErr('系統尚未設定', '請管理員在 Script Properties 設定 LIFF_ID');
+} else {
+  // 15秒逾時保護，防止 liff.init 或 google.script.run 無聲 hang
+  _timer = setTimeout(function() {
+    showErr('載入逾時', '請關閉後重新開啟，或洽現場志工');
+  }, 15000);
+
+  liff.init({ liffId: LIFF_ID })
+    .then(function() {
+      if (!liff.isLoggedIn()) {
+        liff.login();
+        return null;   // 讓 redirect 發生，下一個 .then 靜默放行
+      }
+      return liff.getProfile();
+    })
+    .then(function(profile) {
+      if (!profile) return;   // redirect 中，頁面即將跳轉
+      google.script.run
+        .withSuccessHandler(onResult)
+        .withFailureHandler(onError)
+        .verifyAndCollectGift(profile.userId);
+    })
+    .catch(onError);
+}
 </script>
 </body>
 </html>

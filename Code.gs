@@ -11,6 +11,7 @@ const SHEET = {
   SETTING:  '活動設定',
   LOG:      '操作日誌',
   ROTATION: '輪動狀態',
+  BACKUP:   '歷史備份',
 };
 
 const COL = {
@@ -245,9 +246,12 @@ function cmdAdminReset(event, lineId) {
 
 function cmdAdminResetConfirmed(event, lineId) {
   if (!checkRole(lineId, 'ADMIN_IDS')) return;
-  resetEventData('');
-  saveSettingValue('當前叫號', 0);
-  reply(event.replyToken, [bubbleSimple('✅ 活動已重設', todayStr() + ' 取號紀錄已清除，序號從 001 重新開始', '#006600')]);
+  const r = resetEventData('');
+  reply(event.replyToken, [bubbleSimple(
+    '✅ 活動已重設',
+    todayStr() + ' 序號從 001 重新開始\n已備份 ' + r.archived + ' 筆資料至「歷史備份」',
+    '#006600'
+  )]);
 }
 
 // ============================================================
@@ -289,19 +293,43 @@ function saveSettings(data) {
 }
 
 function resetEventData(eventName) {
-  const sheet   = ss().getSheetByName(SHEET.QUEUE);
-  const lastRow = sheet.getLastRow();
-  if (lastRow > 1) sheet.deleteRows(2, lastRow - 1);
+  const db      = ss();
+  const queue   = db.getSheetByName(SHEET.QUEUE);
+  const lastRow = queue.getLastRow();
+  let archived  = 0;
+
+  // ── 備份：搬至「歷史備份」工作表，永不刪除 ──
+  if (lastRow > 1) {
+    let bk = db.getSheetByName(SHEET.BACKUP);
+    if (!bk) {
+      bk = db.insertSheet(SHEET.BACKUP);
+      const bH = ['備份時間','活動名稱','序號','LINE_ID雜湊','取號時間','捐血完成時間','領取贈品時間','備註','活動日期'];
+      bk.getRange(1, 1, 1, bH.length).setValues([bH])
+        .setBackground('#555555').setFontColor('#FFFFFF').setFontWeight('bold');
+      bk.setFrozenRows(1);
+      bk.setColumnWidths(1, 9, 150);
+    }
+    const sName = getSettings().name;
+    const now   = new Date();
+    const rows  = queue.getRange(2, 1, lastRow - 1, 7).getValues()
+                       .map(function(r) { return [now, sName].concat(r); });
+    bk.getRange(bk.getLastRow() + 1, 1, rows.length, 9).setValues(rows);
+    archived = rows.length;
+  }
+
+  // ── 清除取號紀錄（保留標頭）──
+  if (lastRow > 1) queue.deleteRows(2, lastRow - 1);
+
   if (eventName) saveSettingValue('活動名稱', eventName);
   saveSettingValue('當前叫號', 0);
-  logAction('admin', '活動重設', 0);
-  return { ok: true, date: todayStr() };
+  logAction('admin', '活動重設（備份 ' + archived + ' 筆）', 0);
+  return { ok: true, date: todayStr(), archived: archived };
 }
 
 function getQRUrls() {
-  const handle = prop('LINE_BOT_HANDLE') || '@yourbot';
+  const handle = prop('LINE_BOT_HANDLE') || '@148sccse';
   const liffId = prop('LIFF_ID') || '';
-  const chatUrl = 'https://line.me/ti/p/' + handle;
+  const chatUrl = 'https://line.me/ti/p/' + handle.replace('@', '%40');
   return {
     entry: chatUrl,
     gift:  liffId ? 'https://liff.line.me/' + liffId : '（請先設定 LIFF_ID）',
@@ -548,11 +576,15 @@ function showResetDialog() {
   const ui  = SpreadsheetApp.getUi();
   const s   = getStats();
   const res = ui.alert('⚠️ 確認重設活動',
-    '已取號：' + s.total + ' 人\n已領贈品：' + s.gifts + ' 人\n\n確定清除並從 001 重新開始？',
+    '已取號：' + s.total + ' 人\n已領贈品：' + s.gifts + ' 人\n\n' +
+    '現有資料將自動備份至「歷史備份」工作表，資料不會遺失。\n\n確定重設並從 001 重新開始？',
     ui.ButtonSet.YES_NO);
   if (res === ui.Button.YES) {
-    resetEventData('');
-    ui.alert('✅ 完成', '活動已重設，序號從 001 重新開始', ui.ButtonSet.OK);
+    const r = resetEventData('');
+    ui.alert('✅ 完成',
+      '活動已重設，序號從 001 重新開始\n' +
+      '已備份 ' + r.archived + ' 筆資料至「歷史備份」工作表',
+      ui.ButtonSet.OK);
   }
 }
 
@@ -647,7 +679,17 @@ function initSheets() {
   );
   rSheet.setColumnWidths(1,4,140);
 
-  SpreadsheetApp.getUi().alert('✅ 初始化完成！\n已建立：取號紀錄、活動設定、操作日誌、儀表板、輪動狀態\n\n請在「活動設定」工作表調整開放時間與每日取號上限');
+  // ── 歷史備份 ──
+  let bkSheet = ss2.getSheetByName('歷史備份');
+  if (!bkSheet) bkSheet = ss2.insertSheet('歷史備份');
+  bkSheet.clearContents();
+  const bkH = ['備份時間','活動名稱','序號','LINE_ID雜湊(不記名)','取號時間','捐血完成時間','領取贈品時間','備註','活動日期'];
+  bkSheet.getRange(1,1,1,bkH.length).setValues([bkH])
+    .setBackground('#555555').setFontColor('#FFFFFF').setFontWeight('bold');
+  bkSheet.setFrozenRows(1);
+  bkSheet.setColumnWidths(1, 9, 150);
+
+  SpreadsheetApp.getUi().alert('✅ 初始化完成！\n已建立：取號紀錄、活動設定、操作日誌、儀表板、輪動狀態、歷史備份\n\n請在「活動設定」工作表調整開放時間與每日取號上限');
 }
 
 function todayStr2() {
@@ -662,15 +704,21 @@ function ss()         { return SpreadsheetApp.openById(prop('SPREADSHEET_ID')); 
 function sheetQueue() { return ss().getSheetByName(SHEET.QUEUE); }
 function sheetLog()   { return ss().getSheetByName(SHEET.LOG); }
 
-// 建立新取號（同一 LINE ID 今日可有多筆，受上限控制）
+// 建立新取號（LockService 防止並發導致重複號碼）
 function createNewNumber(lineId) {
-  const hash  = hashId(lineId);
-  const sheet = sheetQueue();
-  const data  = sheet.getDataRange().getValues();
-  const today = todayStr();
-  const n     = nextNumber(data, today);
-  sheet.appendRow([n, hash, new Date(), '', '', '', today]);
-  return { number: n };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(8000)) throw new Error('系統忙碌，請稍後再試');
+  try {
+    const hash  = hashId(lineId);
+    const sheet = sheetQueue();
+    const data  = sheet.getDataRange().getValues();
+    const today = todayStr();
+    const n     = nextNumber(data, today);
+    sheet.appendRow([n, hash, new Date(), '', '', '', today]);
+    return { number: n };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // 計算今日此 LINE ID 已取號次數
