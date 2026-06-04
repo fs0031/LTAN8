@@ -178,10 +178,24 @@
       <h2>🩸 蓮潭8號慈善會</h2>
       <p>贈品核驗系統</p>
     </div>
-    <div class="card-body err" style="padding: 32px 24px; text-align:center;">
+    <div class="card-body err" style="padding: 28px 24px; text-align:center;">
       <div class="status-icon">⚠️</div>
       <div class="status-title" id="err-title">查無取號紀錄</div>
       <div class="status-msg" id="err-msg">請確認是否已於入場時掃描取號QR<br>如有疑問請洽現場志工</div>
+      <!-- 逾時時才顯示的備援按鈕 -->
+      <div id="err-actions" style="display:none;margin-top:20px;display:flex;flex-direction:column;gap:10px">
+        <button onclick="retryLiff()"
+          style="padding:12px;background:#1E3A8A;color:#fff;border:none;border-radius:12px;font-size:15px;font-weight:700;cursor:pointer">
+          🔄 重新嘗試
+        </button>
+        <button onclick="fallbackBot()"
+          style="padding:12px;background:#fff;color:#C8102E;border:2px solid #C8102E;border-radius:12px;font-size:14px;font-weight:700;cursor:pointer">
+          💬 改以 LINE Bot 核驗
+        </button>
+        <div style="font-size:11px;color:#aaa;line-height:1.6">
+          點「改以 LINE Bot 核驗」後，<br>在聊天室傳送「<b>領取贈品</b>」即可完成核驗
+        </div>
+      </div>
     </div>
     <div class="card-footer">
       <div class="thanks">蓮潭8號慈善會</div>
@@ -203,11 +217,22 @@ function show(id) {
 
 function clearTimer() { if (_timer) { clearTimeout(_timer); _timer = null; } }
 
-function showErr(title, msg) {
+function showErr(title, msg, showActions) {
   clearTimer();
   document.getElementById('err-title').textContent = title;
   document.getElementById('err-msg').textContent   = msg;
+  document.getElementById('err-actions').style.display = showActions ? 'flex' : 'none';
   show('view-error');
+}
+
+function retryLiff() {
+  show('view-loading');
+  startLiff();
+}
+
+function fallbackBot() {
+  // 關閉 LIFF 回 LINE 聊天室，用戶傳「領取贈品」由 Bot 核驗
+  try { liff.closeWindow(); } catch(e) { window.history.back(); }
 }
 
 function onResult(r) {
@@ -236,30 +261,35 @@ function onError(err) {
 }
 
 // ── 啟動 ──
-if (!LIFF_ID) {
-  showErr('系統尚未設定', '請管理員在 Script Properties 設定 LIFF_ID');
-} else {
-  // 15秒逾時保護，防止 liff.init 或 google.script.run 無聲 hang
+function startLiff() {
+  clearTimer();
   _timer = setTimeout(function() {
-    showErr('載入逾時', '請關閉後重新開啟，或洽現場志工');
-  }, 15000);
+    // 30 秒逾時：顯示重試 + Bot 備援按鈕
+    showErr('載入逾時', 'LIFF 初始化超過 30 秒', true);
+  }, 30000);
 
   liff.init({ liffId: LIFF_ID })
     .then(function() {
-      if (!liff.isLoggedIn()) {
-        liff.login();
-        return null;   // 讓 redirect 發生，下一個 .then 靜默放行
-      }
+      if (!liff.isLoggedIn()) { liff.login(); return null; }
       return liff.getProfile();
     })
     .then(function(profile) {
-      if (!profile) return;   // redirect 中，頁面即將跳轉
+      if (!profile) return;
       google.script.run
         .withSuccessHandler(onResult)
         .withFailureHandler(onError)
         .verifyAndCollectGift(profile.userId);
     })
-    .catch(onError);
+    .catch(function(err) {
+      // LIFF init 馬上失敗 → 直接顯示備援
+      showErr('LIFF 初始化失敗', err && err.message ? err.message : '請重試或改以 Bot 核驗', true);
+    });
+}
+
+if (!LIFF_ID) {
+  showErr('系統尚未設定', '請管理員在 Script Properties 設定 LIFF_ID', false);
+} else {
+  startLiff();
 }
 </script>
 </body>
