@@ -810,8 +810,10 @@ function updateField(rowIndex, colIndex, value) {
 }
 
 function getStats() {
-  const data  = sheetQueue().getDataRange().getValues();
   const today = todayStr();
+  const sheet = sheetQueue();
+  if (!sheet) return { total: 0, gifts: 0, maxNum: 0, date: today };
+  const data  = sheet.getDataRange().getValues();
   let total = 0, gifts = 0, maxNum = 0;
   for (let i = 1; i < data.length; i++) {
     if (normDate(data[i][COL.DATE]) !== today) continue;

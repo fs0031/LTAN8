@@ -203,6 +203,10 @@ function refreshStats() {
   document.getElementById('stat-area').innerHTML = '<div class="loading"><div class="spinner"></div>更新中…</div>';
   google.script.run
     .withSuccessHandler(function(data) { adminData = data; renderStats(data.stats); })
+    .withFailureHandler(function(e) {
+      document.getElementById('stat-area').innerHTML =
+        '<p style="color:red;padding:12px">❌ 更新失敗：' + (e.message || e) + '</p>';
+    })
     .getAdminData();
 }
 
