@@ -608,9 +608,7 @@ function setupRichMenu() {
         { bounds: { x: 0,    y: 0, width: 833,  height: 843 },
           action: { type: 'postback', data: 'ACT=GET', displayText: '取得量血壓序號' } },
         { bounds: { x: 833,  y: 0, width: 834,  height: 843 },
-          action: liff
-            ? { type: 'uri',      uri: 'https://liff.line.me/' + liff }
-            : { type: 'postback', data: 'ACT=GIFT', displayText: '領取贈品' } },
+          action: { type: 'postback', data: 'ACT=GIFT', displayText: '領取贈品' } },
         { bounds: { x: 1667, y: 0, width: 833,  height: 843 },
           action: { type: 'postback', data: 'ACT=STAFF', displayText: '後台管理' } },
       ],
