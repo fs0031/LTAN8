@@ -12,6 +12,7 @@ const SHEET = {
   LOG:      '操作日誌',
   ROTATION: '輪動狀態',
   BACKUP:   '歷史備份',
+  PERM:     '權限管理',
 };
 
 const COL = {
@@ -74,11 +75,37 @@ function handleFollow(event, lineId) {
 
 function handleText(event, lineId, text) {
   const t = text.toLowerCase();
-  if (t === '取號')     return cmdGetNumber(event, lineId);
-  if (t === 'vol')      return cmdVolMenu(event, lineId);
-  if (t === 'myid')     return reply(event.replyToken, [txt(lineId)]);
-  if (t === '領取贈品') return cmdQrGift(event, lineId);
+  if (t === '取號')                 return cmdGetNumber(event, lineId);
+  if (t === 'vol')                  return cmdVolMenu(event, lineId);
+  if (t === 'myid')                 return reply(event.replyToken, [txt(lineId)]);
+  if (t === '領取贈品')             return cmdQrGift(event, lineId);
+  if (t === '查權限')               return cmdListPerms(event, lineId);
+  if (text.startsWith('加志工 '))   return cmdAddPerm(event, lineId, text.slice(4).trim(), '志工');
+  if (text.startsWith('加管理者 ')) return cmdAddPerm(event, lineId, text.slice(5).trim(), '管理者');
+  if (text.startsWith('移除 '))     return cmdRemovePerm(event, lineId, text.slice(3).trim());
   reply(event.replyToken, [msgWelcome()]);
+}
+
+function cmdAddPerm(event, lineId, targetId, role) {
+  if (!isAdmin(lineId)) return reply(event.replyToken, [msgWelcome()]);
+  const r = addPermission(targetId, role, '');
+  reply(event.replyToken, [bubbleSimple(r.ok ? '✅ 權限新增' : '❌ 失敗', r.msg, r.ok ? '#006600' : '#CC0000')]);
+}
+
+function cmdRemovePerm(event, lineId, targetId) {
+  if (!isAdmin(lineId)) return reply(event.replyToken, [msgWelcome()]);
+  const r = removePermission(targetId);
+  reply(event.replyToken, [bubbleSimple(r.ok ? '✅ 已移除' : '❌ 失敗', targetId, r.ok ? '#555555' : '#CC0000')]);
+}
+
+function cmdListPerms(event, lineId) {
+  if (!isAdmin(lineId)) return reply(event.replyToken, [msgWelcome()]);
+  const perms = getPermissions();
+  if (!perms.length) return reply(event.replyToken, [bubbleSimple('👤 權限列表', '目前無設定任何權限', '#555555')]);
+  const lines = perms.map(function(p){
+    return (p.role === '管理者' ? '🔴' : '🟡') + ' ' + (p.note || p.lineId.substring(0,12) + '…') + '（' + p.role + '）';
+  }).join('\n');
+  reply(event.replyToken, [bubbleSimple('👤 權限列表（' + perms.length + ' 人）', lines, '#1E3A8A')]);
 }
 
 function handlePostback(event, lineId, data) {
@@ -91,6 +118,7 @@ function handlePostback(event, lineId, data) {
   if (data === 'ACT=ROTATION')   return cmdRotation(event, lineId);
   if (data === 'ACT=RESET')      return cmdAdminReset(event, lineId);
   if (data === 'ACT=RESET_OK')   return cmdAdminResetConfirmed(event, lineId);
+  if (data === 'ACT=LISTPERM')   return cmdListPerms(event, lineId);
 
   const callM = data.match(/^ACT=CALL&N=(\d+)$/);
   if (callM) return cmdCallNumber(event, lineId, +callM[1]);
@@ -187,8 +215,10 @@ function cmdMyNumber(event, lineId) {
 
 function cmdVolMenu(event, lineId) {
   if (!isStaff(lineId)) return reply(event.replyToken, [msgWelcome()]);
-  const s = getSettings();
-  reply(event.replyToken, [msgVolunteerMenu(getStats(), s)]);
+  const s    = getSettings();
+  const st   = getStats();
+  st._isAdmin = isAdmin(lineId);
+  reply(event.replyToken, [msgVolunteerMenu(st, s)]);
 }
 
 function cmdDashboard(event, lineId) {
@@ -289,6 +319,60 @@ function getAdminData() {
 // 輕量版：只回傳統計，側欄快速載入用
 function getAdminStats() {
   return { stats: getStats(), settings: getSettings(), urls: getQRUrls() };
+}
+
+// ── 權限管理（admin.html 呼叫）──
+function getPermissions() {
+  const sheet = getPermSheet();
+  if (!sheet) return [];
+  const data = sheet.getDataRange().getValues();
+  return data.slice(1).filter(function(r){ return r[0]; }).map(function(r){
+    return { lineId: r[0], role: r[1], note: r[2] || '', addedAt: r[3] ? fmtTime(r[3]) : '' };
+  });
+}
+
+function addPermission(lineId, role, note) {
+  lineId = (lineId || '').trim();
+  if (!lineId || lineId.length < 10) return { ok: false, msg: 'LINE ID 格式不正確' };
+  if (role !== '管理者' && role !== '志工') return { ok: false, msg: '角色須為「管理者」或「志工」' };
+
+  const db = ss();
+  let sheet = db.getSheetByName(SHEET.PERM);
+  if (!sheet) {
+    sheet = db.insertSheet(SHEET.PERM);
+    sheet.getRange(1,1,1,4).setValues([['LINE_ID','角色','備註/姓名','加入時間']])
+      .setBackground('#1E3A8A').setFontColor('#FFFFFF').setFontWeight('bold');
+    sheet.setFrozenRows(1);
+    [220,80,120,140].forEach(function(w,i){ sheet.setColumnWidth(i+1,w); });
+  }
+
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] === lineId) {
+      sheet.getRange(i+1,2).setValue(role);
+      if (note) sheet.getRange(i+1,3).setValue(note);
+      logAction('admin', '更新權限:' + role, lineId.substring(0,8));
+      return { ok: true, msg: '已更新為「' + role + '」：' + (note || lineId) };
+    }
+  }
+  sheet.appendRow([lineId, role, note || '', new Date()]);
+  logAction('admin', '新增權限:' + role, lineId.substring(0,8));
+  return { ok: true, msg: '已新增「' + role + '」：' + (note || lineId) };
+}
+
+function removePermission(lineId) {
+  lineId = (lineId || '').trim();
+  const sheet = getPermSheet();
+  if (!sheet) return { ok: false, msg: '權限管理工作表不存在' };
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] === lineId) {
+      sheet.deleteRow(i + 1);
+      logAction('admin', '移除權限', lineId.substring(0,8));
+      return { ok: true };
+    }
+  }
+  return { ok: false, msg: '找不到此 LINE ID' };
 }
 
 function saveSettings(data) {
@@ -714,6 +798,19 @@ function initSheets() {
   );
   rSheet.setColumnWidths(1,4,140);
 
+  // ── 權限管理 ──
+  let pmSheet = ss2.getSheetByName('權限管理');
+  if (!pmSheet) pmSheet = ss2.insertSheet('權限管理');
+  pmSheet.clearContents();
+  pmSheet.getRange(1,1,1,4).setValues([['LINE_ID','角色','備註/姓名','加入時間']])
+    .setBackground('#1E3A8A').setFontColor('#FFFFFF').setFontWeight('bold');
+  pmSheet.setFrozenRows(1);
+  [220,80,140,160].forEach(function(w,i){ pmSheet.setColumnWidth(i+1,w); });
+  // 角色下拉選單
+  const roleRule = SpreadsheetApp.newDataValidation()
+    .requireValueInList(['管理者','志工'], true).build();
+  pmSheet.getRange('B2:B100').setDataValidation(roleRule);
+
   // ── 歷史備份 ──
   let bkSheet = ss2.getSheetByName('歷史備份');
   if (!bkSheet) bkSheet = ss2.insertSheet('歷史備份');
@@ -856,12 +953,34 @@ function hashId(lineId) {
   return bytes.map(function(b){ return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('').substring(0, 20);
 }
 
-function isStaff(lineId) {
-  return checkRole(lineId, 'VOLUNTEER_IDS') || checkRole(lineId, 'ADMIN_IDS');
+function isAdmin(lineId) {
+  // Script Properties 向後相容
+  if ((prop('ADMIN_IDS') || '').split(',').map(function(s){return s.trim();}).filter(Boolean).includes(lineId)) return true;
+  return checkRoleInSheet(lineId, '管理者');
 }
 
+function isStaff(lineId) {
+  return isAdmin(lineId) || checkRoleInSheet(lineId, '志工');
+}
+
+// 舊版 checkRole 保留（管理者限定操作仍使用）
 function checkRole(lineId, key) {
-  return (prop(key) || '').split(',').map(function(s){ return s.trim(); }).filter(Boolean).includes(lineId);
+  if (key === 'ADMIN_IDS') return isAdmin(lineId);
+  if (key === 'VOLUNTEER_IDS') return isStaff(lineId);
+  return (prop(key) || '').split(',').map(function(s){return s.trim();}).filter(Boolean).includes(lineId);
+}
+
+// ── Sheets 權限查詢 ──
+function getPermSheet() { return ss().getSheetByName(SHEET.PERM); }
+
+function checkRoleInSheet(lineId, role) {
+  const sheet = getPermSheet();
+  if (!sheet) return false;
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] === lineId && data[i][1] === role) return true;
+  }
+  return false;
 }
 
 function todayStr() {
@@ -1076,7 +1195,7 @@ function msgVolunteerMenu(stats, s) {
           btn('📊 完整儀表板',  'ACT=DASHBOARD', '#1E3A8A'),
           btn('🔄 輪動狀態',   'ACT=ROTATION',  '#555555'),
           btn('📋 今日名單',   'ACT=LIST',      '#777777'),
-        ],
+        ].concat(stats._isAdmin ? [btn('👤 查看權限列表', 'ACT=LISTPERM', '#333333')] : []),
       },
     },
   };

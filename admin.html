@@ -121,6 +121,34 @@
     </div>
   </div>
 
+  <!-- 權限管理 -->
+  <div class="card">
+    <div class="card-head">👤 權限管理（志工 / 管理者）</div>
+    <div class="card-body">
+      <!-- 新增表單 -->
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;align-items:flex-end">
+        <div style="flex:1;min-width:160px">
+          <label style="font-size:12px;color:#666;display:block;margin-bottom:4px">LINE ID（以 U 開頭）</label>
+          <input id="perm-id"   type="text" placeholder="U203b787931bde730..." style="width:100%;padding:8px 10px;border:1.5px solid #ddd;border-radius:8px;font-size:13px">
+        </div>
+        <div style="width:88px">
+          <label style="font-size:12px;color:#666;display:block;margin-bottom:4px">角色</label>
+          <select id="perm-role" style="width:100%;padding:8px 6px;border:1.5px solid #ddd;border-radius:8px;font-size:13px">
+            <option value="志工">志工</option>
+            <option value="管理者">管理者</option>
+          </select>
+        </div>
+        <div style="flex:1;min-width:90px">
+          <label style="font-size:12px;color:#666;display:block;margin-bottom:4px">備註/姓名</label>
+          <input id="perm-note" type="text" placeholder="張三（選填）" style="width:100%;padding:8px 10px;border:1.5px solid #ddd;border-radius:8px;font-size:13px">
+        </div>
+        <button onclick="doAddPerm()" style="padding:9px 16px;background:#1E3A8A;color:#fff;border:none;border-radius:8px;font-size:13px;cursor:pointer;white-space:nowrap">➕ 新增</button>
+      </div>
+      <!-- 清單 -->
+      <div id="perm-list"><div class="loading"><div class="spinner"></div>讀取中…</div></div>
+    </div>
+  </div>
+
   <!-- 活動重設 -->
   <div class="card reset-section">
     <div class="card-head">⚙️ 重設活動取號</div>
@@ -307,8 +335,73 @@ function showToast(msg) {
   setTimeout(() => t.classList.remove('show'), 3000);
 }
 
+// ── 權限管理 ──
+function loadPerms() {
+  document.getElementById('perm-list').innerHTML = '<div class="loading"><div class="spinner"></div>讀取中…</div>';
+  google.script.run
+    .withSuccessHandler(renderPerms)
+    .withFailureHandler(function(e) {
+      document.getElementById('perm-list').innerHTML =
+        '<p style="color:red;font-size:12px">讀取失敗：' + (e && e.message) + '</p>';
+    })
+    .getPermissions();
+}
+
+function renderPerms(perms) {
+  if (!perms || !perms.length) {
+    document.getElementById('perm-list').innerHTML =
+      '<p style="color:#999;font-size:13px;text-align:center;padding:12px">尚未設定任何權限</p>';
+    return;
+  }
+  var rows = perms.map(function(p) {
+    var badge = p.role === '管理者'
+      ? '<span style="background:#C8102E;color:#fff;border-radius:4px;padding:2px 6px;font-size:11px">管理者</span>'
+      : '<span style="background:#1E3A8A;color:#fff;border-radius:4px;padding:2px 6px;font-size:11px">志工</span>';
+    return '<div style="display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid #f0f0f0">' +
+      '<div style="flex:1;min-width:0">' +
+        badge + ' ' +
+        '<span style="font-size:13px;font-weight:600">' + (p.note || '—') + '</span><br>' +
+        '<span style="font-size:10px;color:#aaa">' + p.lineId + '</span>' +
+      '</div>' +
+      '<button onclick="doRemovePerm(\'' + p.lineId + '\')" ' +
+        'style="padding:4px 10px;border:1px solid #ccc;border-radius:6px;background:#fff;color:#888;font-size:12px;cursor:pointer">移除</button>' +
+    '</div>';
+  }).join('');
+  document.getElementById('perm-list').innerHTML = rows;
+}
+
+function doAddPerm() {
+  var id   = document.getElementById('perm-id').value.trim();
+  var role = document.getElementById('perm-role').value;
+  var note = document.getElementById('perm-note').value.trim();
+  if (!id) { showToast('請輸入 LINE ID'); return; }
+  google.script.run
+    .withSuccessHandler(function(r) {
+      showToast(r.ok ? '✅ ' + r.msg : '❌ ' + r.msg);
+      if (r.ok) {
+        document.getElementById('perm-id').value = '';
+        document.getElementById('perm-note').value = '';
+        loadPerms();
+      }
+    })
+    .withFailureHandler(function(e) { showToast('❌ ' + (e && e.message)); })
+    .addPermission(id, role, note);
+}
+
+function doRemovePerm(lineId) {
+  if (!confirm('確定移除此權限？')) return;
+  google.script.run
+    .withSuccessHandler(function(r) {
+      showToast(r.ok ? '✅ 已移除' : '❌ ' + r.msg);
+      if (r.ok) loadPerms();
+    })
+    .withFailureHandler(function(e) { showToast('❌ ' + (e && e.message)); })
+    .removePermission(lineId);
+}
+
 // ── 頁面啟動 ──
 loadStats();
+loadPerms();
 </script>
 </body>
 </html>
