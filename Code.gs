@@ -229,9 +229,12 @@ function pushVolunteerAlert(rec, giftTime) {
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('🩸 蓮潭8號管理')
-    .addItem('📊 開啟管理後台', 'showAdminSidebar')
+    .addItem('📊 開啟管理後台',     'showAdminSidebar')
     .addSeparator()
-    .addItem('🔄 重設活動取號', 'showResetDialog')
+    .addItem('🔄 重設活動取號',     'showResetDialog')
+    .addSeparator()
+    .addItem('📋 設定取號捷徑按鈕', 'setupRichMenu')
+    .addItem('🗑️ 移除捷徑按鈕',    'deleteRichMenu')
     .addToUi();
 }
 
@@ -253,6 +256,105 @@ function showResetDialog() {
     resetEventData('');
     ui.alert('✅ 完成', '活動已重設，序號從 001 重新開始', ui.ButtonSet.OK);
   }
+}
+
+// ============================================================
+// Rich Menu（圖文選單）設定
+// ============================================================
+
+function setupRichMenu() {
+  const ui    = SpreadsheetApp.getUi();
+  const token = prop('LINE_CHANNEL_ACCESS_TOKEN');
+
+  // ── 1. 建立選單設定（1格全版按鈕）──
+  const menuRes = UrlFetchApp.fetch('https://api.line.me/v2/bot/richmenu', {
+    method:  'post',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+    payload: JSON.stringify({
+      size:        { width: 2500, height: 843 },
+      selected:    true,
+      name:        '蓮潭8號取號按鈕',
+      chatBarText: '📋 點我取號',
+      areas: [{
+        bounds: { x: 0, y: 0, width: 2500, height: 843 },
+        action: { type: 'postback', data: 'ACT=GET', displayText: '取得量血壓序號' },
+      }],
+    }),
+    muteHttpExceptions: true,
+  });
+
+  const menuData = JSON.parse(menuRes.getContentText());
+  if (!menuData.richMenuId) {
+    ui.alert('❌ 建立失敗\n' + menuRes.getContentText());
+    return;
+  }
+  const menuId = menuData.richMenuId;
+
+  // ── 2. 上傳按鈕圖片（自動產生紅底白字）──
+  let imgBlob;
+  try {
+    imgBlob = UrlFetchApp.fetch(
+      'https://dummyimage.com/2500x843/C8102E/FFFFFF.png&text=+%E9%BB%9E%E6%AD%A4%E5%8F%96%E5%BE%97%E4%BB%8A%E6%97%A5%E9%87%8F%E8%A1%80%E5%A3%93%E5%BA%8F%E8%99%9F+'
+    ).getBlob().setContentType('image/png');
+  } catch(e) {
+    ui.alert('⚠️ 圖片產生失敗，改用純色圖片');
+    imgBlob = makeSolidPng();
+  }
+
+  const uploadRes = UrlFetchApp.fetch(
+    'https://api-data.line.me/v2/bot/richmenu/' + menuId + '/content',
+    {
+      method:             'post',
+      headers:            { 'Content-Type': 'image/png', 'Authorization': 'Bearer ' + token },
+      payload:            imgBlob,
+      muteHttpExceptions: true,
+    }
+  );
+
+  if (uploadRes.getResponseCode() !== 200) {
+    ui.alert('⚠️ 圖片上傳失敗（' + uploadRes.getResponseCode() + '），請至 LINE Official Account Manager 手動上傳圖片\nRich Menu ID: ' + menuId);
+    return;
+  }
+
+  // ── 3. 設為所有用戶的預設選單 ──
+  UrlFetchApp.fetch('https://api.line.me/v2/bot/user/all/richmenu/' + menuId, {
+    method:             'post',
+    headers:            { 'Authorization': 'Bearer ' + token },
+    muteHttpExceptions: true,
+  });
+
+  // 儲存 ID 供日後刪除
+  PropertiesService.getScriptProperties().setProperty('RICH_MENU_ID', menuId);
+
+  ui.alert('✅ 取號捷徑按鈕設定完成！\n\n加好友後聊天室底部會自動出現\n「📋 點我取號」大按鈕\n點一下即可取得量血壓序號');
+}
+
+function deleteRichMenu() {
+  const ui    = SpreadsheetApp.getUi();
+  const token = prop('LINE_CHANNEL_ACCESS_TOKEN');
+  const id    = prop('RICH_MENU_ID');
+
+  // 取消預設
+  UrlFetchApp.fetch('https://api.line.me/v2/bot/user/all/richmenu', {
+    method: 'delete', headers: { 'Authorization': 'Bearer ' + token }, muteHttpExceptions: true,
+  });
+
+  // 刪除選單
+  if (id) {
+    UrlFetchApp.fetch('https://api.line.me/v2/bot/richmenu/' + id, {
+      method: 'delete', headers: { 'Authorization': 'Bearer ' + token }, muteHttpExceptions: true,
+    });
+    PropertiesService.getScriptProperties().deleteProperty('RICH_MENU_ID');
+  }
+
+  ui.alert('✅ 取號捷徑按鈕已移除');
+}
+
+// 備用：產生純色紅底 PNG Blob
+function makeSolidPng() {
+  // 最小合法 PNG：1x1 紅色，LINE 會自動 stretch
+  const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwADhQGAWjR9awAAAABJRU5ErkJggg==';
+  return Utilities.newBlob(Utilities.base64Decode(b64), 'image/png', 'rm.png');
 }
 
 // ============================================================
