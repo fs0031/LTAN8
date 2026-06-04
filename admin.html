@@ -194,7 +194,7 @@ function loadStats() {
         adminData = { stats: d };
         document.getElementById('top-date').textContent = '活動日期：' + (d.date || '—');
         renderStats(d);
-        renderURLs(null);   // URL 區先略過
+        loadURLs();         // 統計載完後再載 QR 網址
       } catch(ex) {
         showErr('顯示錯誤：' + ex.message);
       }
@@ -251,6 +251,22 @@ function renderURLs(urls) {
 }
 
 function refreshStats() { loadStats(); }
+
+// ── 載入 QR 網址（獨立呼叫 getQRUrls）──
+function loadURLs() {
+  document.getElementById('qr-area').innerHTML =
+    '<div class="loading"><div class="spinner"></div>載入網址中…</div>';
+  google.script.run
+    .withSuccessHandler(function(urls) {
+      if (!urls) { document.getElementById('qr-area').innerHTML = ''; return; }
+      renderURLs(urls);
+    })
+    .withFailureHandler(function(e) {
+      document.getElementById('qr-area').innerHTML =
+        '<p style="color:#888;padding:12px;font-size:12px">QR 網址載入失敗：' + (e && e.message) + '</p>';
+    })
+    .getQRUrls();
+}
 
 function printPoster() {
   window.print();
