@@ -167,34 +167,44 @@
 let adminData = null;
 let _statTimer = null;
 
-function errHtml(msg) {
-  return '<p style="color:red;padding:12px;font-size:13px">❌ ' + msg + '<br><br>' +
-         '<button onclick="loadStats()" style="padding:6px 18px;border:1px solid #c00;border-radius:8px;background:#fff;color:#c00;cursor:pointer">🔄 重試</button></p>';
+function showErr(msg) {
+  document.getElementById('stat-area').innerHTML =
+    '<div style="background:#fee;border:2px solid #c00;border-radius:10px;padding:16px;margin:8px 0">' +
+    '<div style="color:#c00;font-weight:bold;font-size:14px;margin-bottom:8px">❌ 錯誤</div>' +
+    '<div style="font-size:12px;color:#333;word-break:break-all">' + msg + '</div>' +
+    '<button onclick="loadStats()" style="margin-top:12px;padding:6px 18px;border:1px solid #c00;border-radius:8px;background:#fff;color:#c00;cursor:pointer;font-size:13px">🔄 重試</button>' +
+    '</div>';
 }
 
-// ── 載入統計（輕量，單獨呼叫）──
+// ── 載入統計 ──
 function loadStats() {
-  document.getElementById('stat-area').innerHTML = '<div class="loading"><div class="spinner"></div>讀取中…</div>';
+  document.getElementById('stat-area').innerHTML =
+    '<div class="loading"><div class="spinner"></div>讀取中…</div>';
   if (_statTimer) clearTimeout(_statTimer);
+
   _statTimer = setTimeout(function() {
-    var msg = '❌ 讀取逾時（5秒）\n\n可能原因：\n1. Code.gs 尚未儲存最新版本\n2. getAdminStats 函式不存在\n3. 網路問題\n\n請截圖此訊息回報';
-    alert(msg);
-    document.getElementById('stat-area').innerHTML = errHtml('讀取逾時，請重試');
+    showErr('逾時（5秒）— Code.gs 請確認已儲存且含 getAdminStats 函式');
   }, 5000);
 
   google.script.run
     .withSuccessHandler(function(d) {
-      clearTimeout(_statTimer);
-      adminData = d;
-      document.getElementById('top-date').textContent = '活動日期：' + d.stats.date;
-      renderStats(d.stats);
-      renderURLs(d.urls);          // QR 改顯示網址（不依賴外部圖片）
+      try {
+        clearTimeout(_statTimer);
+        if (!d)        { showErr('回傳為空'); return; }
+        if (!d.stats)  { showErr('stats 欄位遺失：' + JSON.stringify(d).substring(0,200)); return; }
+        adminData = d;
+        document.getElementById('top-date').textContent = '活動日期：' + (d.stats.date || '—');
+        renderStats(d.stats);
+        renderURLs(d.urls || {});
+      } catch(ex) {
+        showErr('顯示錯誤：' + ex.message);
+      }
     })
     .withFailureHandler(function(e) {
       clearTimeout(_statTimer);
-      document.getElementById('stat-area').innerHTML = errHtml((e && e.message) || String(e));
+      showErr('GAS 錯誤：' + ((e && e.message) || String(e)));
     })
-    .getAdminStats();              // 呼叫輕量版
+    .getAdminStats();
 }
 
 // ── 統計渲染 ──
