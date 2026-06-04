@@ -400,54 +400,124 @@ function deleteRichMenu() {
   ui.alert('✅ 選單已移除');
 }
 
-// 產生 Rich Menu 圖片（3格紅底白字）
+// ============================================================
+// 產生 3 格 Rich Menu 圖片（Google Slides 自動繪製）
+//
+//  ┌──────────────┬──────────────┬──────────────┐
+//  │  ❤️ 捐血     │              │              │
+//  │   取  號     │  🎁 領贈品   │ 🔧 後台管理  │
+//  │  📋 點我取號 │              │              │
+//  └──────────────┴──────────────┴──────────────┘
+//
+// 匯出比例 ≈ 2500:843，LINE 會自動縮放填滿 Rich Menu 區域
+// ============================================================
 function makeRichMenuImage() {
-  const cells = [
-    { text: '📋\n取號', x: 0,    w: 833 },
-    { text: '🎁\n領贈品', x: 833,  w: 834 },
-    { text: '🔧\n後台管理', x: 1667, w: 833 },
-  ];
-
-  // 用 Google Slides 建立 2500x843 比例的圖片
-  const pres   = SlidesApp.create('__LTAN8_RM__');
+  const pres   = SlidesApp.create('__LTAN8_RM3__');
   const slide  = pres.getSlides()[0];
   const presId = pres.getId();
-  const W = 500, H = 169; // 比例 2500:843 ≈ 500:169（單位 pt）
 
-  // 全紅背景
-  slide.getBackground().setSolidFill('#C8102E');
+  // 預設 Slide：720 × 405 pt（約 10" × 5.63"，16:9）
+  // 匯出約 1600×900 px → LINE 縮放至 2500×843
+  const W = 720, H = 405;
+  const CW = W / 3;        // 每格寬 240pt
+  const PAD = 10;           // 外邊距
+  const INNER_PAD = 14;     // 卡片內邊距
 
-  // 分格線
-  const div1 = slide.insertLine(SlidesApp.LineCategory.STRAIGHT, 167, 0, 167, H);
-  div1.getLineFill().setSolidFill('#FFFFFF');
-  div1.setWeight(2);
-  const div2 = slide.insertLine(SlidesApp.LineCategory.STRAIGHT, 333, 0, 333, H);
-  div2.getLineFill().setSolidFill('#FFFFFF');
-  div2.setWeight(2);
+  // ── 背景：深紅漸層感（用矩形疊加）──
+  slide.getBackground().setSolidFill('#8B0000');
 
-  // 每格文字
-  const positions = [
-    { x: 10,  w: 147, label: '📋\n取 號' },
-    { x: 177, w: 147, label: '🎁\n領贈品' },
-    { x: 343, w: 147, label: '🔧\n後台管理' },
+  // 底部品牌色塊
+  const baseBg = slide.insertShape(SlidesApp.ShapeType.RECTANGLE, 0, 0, W, H);
+  baseBg.getFill().setSolidFill('#C8102E');
+  baseBg.getBorder().setTransparent();
+
+  // 頂部細條裝飾
+  const topBar = slide.insertShape(SlidesApp.ShapeType.RECTANGLE, 0, 0, W, 8);
+  topBar.getFill().setSolidFill('#FF4444');
+  topBar.getBorder().setTransparent();
+
+  // ── 三格卡片 ──
+  const cards = [
+    { emoji: '📋', title: '取  號',   sub: '點我取得序號', bg: '#FFFFFF', fg: '#C8102E', ix: 0 },
+    { emoji: '🎁', title: '領贈品',   sub: '捐血後核驗領取', bg: '#FFFFFF', fg: '#006600', ix: 1 },
+    { emoji: '🔧', title: '後台管理', sub: '志工管理儀表板', bg: '#FFFFFF', fg: '#1E3A8A', ix: 2 },
   ];
-  positions.forEach(function(c) {
-    const box = slide.insertTextBox(c.label, c.x, H * 0.1, c.w, H * 0.8);
-    const ts  = box.getText().getTextStyle();
-    ts.setFontSize(22).setBold(true).setForegroundColor('#FFFFFF');
-    box.getText().getParagraphStyle().setParagraphAlignment(SlidesApp.ParagraphAlignment.CENTER);
+
+  cards.forEach(function(c) {
+    const cx = CW * c.ix + PAD;       // 卡片左上 X
+    const cy = PAD + 8;                // 卡片左上 Y（頂條下方）
+    const cw = CW - PAD * 2;          // 卡片寬
+    const ch = H - PAD * 2 - 8;       // 卡片高
+
+    // 白色卡片底
+    const card = slide.insertShape(SlidesApp.ShapeType.ROUND_RECTANGLE, cx, cy, cw, ch);
+    card.getFill().setSolidFill(c.bg);
+    card.getBorder().setTransparent();
+
+    // Emoji（大）
+    const emojiY = cy + INNER_PAD;
+    const emojiH = ch * 0.42;
+    const emojiBox = slide.insertTextBox(c.emoji, cx + INNER_PAD, emojiY, cw - INNER_PAD * 2, emojiH);
+    emojiBox.getText().getTextStyle().setFontSize(54);
+    emojiBox.getText().getParagraphStyle()
+      .setParagraphAlignment(SlidesApp.ParagraphAlignment.CENTER);
+    emojiBox.setContentAlignment(SlidesApp.ContentAlignment.MIDDLE);
+
+    // 主標題（粗體）
+    const titleY = cy + INNER_PAD + emojiH + 4;
+    const titleH = ch * 0.28;
+    const titleBox = slide.insertTextBox(c.title, cx + INNER_PAD, titleY, cw - INNER_PAD * 2, titleH);
+    const ts = titleBox.getText().getTextStyle();
+    ts.setFontSize(26).setBold(true).setForegroundColor(c.fg);
+    titleBox.getText().getParagraphStyle()
+      .setParagraphAlignment(SlidesApp.ParagraphAlignment.CENTER);
+    titleBox.setContentAlignment(SlidesApp.ContentAlignment.MIDDLE);
+
+    // 副說明（小字）
+    const subY = titleY + titleH;
+    const subH = ch - INNER_PAD - emojiH - titleH - 4;
+    const subBox = slide.insertTextBox(c.sub, cx + INNER_PAD, subY, cw - INNER_PAD * 2, subH);
+    const ss2 = subBox.getText().getTextStyle();
+    ss2.setFontSize(13).setForegroundColor('#888888');
+    subBox.getText().getParagraphStyle()
+      .setParagraphAlignment(SlidesApp.ParagraphAlignment.CENTER);
+    subBox.setContentAlignment(SlidesApp.ContentAlignment.TOP);
   });
 
-  // 匯出 PNG
+  // ── 格線 ──
+  [1, 2].forEach(function(i) {
+    const lx = CW * i;
+    const lineShape = slide.insertShape(SlidesApp.ShapeType.RECTANGLE, lx - 1, 8, 2, H - 16);
+    lineShape.getFill().setSolidFill('#C8102E');
+    lineShape.getBorder().setTransparent();
+  });
+
+  // ── 底部品牌文字 ──
+  const brandBox = slide.insertTextBox('蓮潭8號慈善會捐血活動', 0, H - 22, W, 20);
+  brandBox.getText().getTextStyle()
+    .setFontSize(11).setForegroundColor('#FFAAAA');
+  brandBox.getText().getParagraphStyle()
+    .setParagraphAlignment(SlidesApp.ParagraphAlignment.CENTER);
+
+  // ── 匯出 PNG ──
   const pageId = slide.getObjectId();
   const expUrl = 'https://docs.google.com/presentation/d/' + presId
                + '/export/png?id=' + presId + '&pageid=' + pageId;
-  const blob = UrlFetchApp.fetch(expUrl, {
-    headers: { 'Authorization': 'Bearer ' + ScriptApp.getOAuthToken() },
-  }).getBlob().setName('rm.png').setContentType('image/png');
 
+  const imgBlob = UrlFetchApp.fetch(expUrl, {
+    headers: { 'Authorization': 'Bearer ' + ScriptApp.getOAuthToken() },
+    muteHttpExceptions: true,
+  }).getBlob().setName('rm3.png').setContentType('image/png');
+
+  // 儲存圖片到 Drive 供備查（可手動下載）
+  const imgFile = DriveApp.createFile(imgBlob.copyBlob().setName('LTAN8_RichMenu.png'));
+  imgFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  console.log('Rich Menu 圖片 URL：' + imgFile.getDownloadUrl());
+
+  // 刪除暫存 Slides
   DriveApp.getFileById(presId).setTrashed(true);
-  return blob;
+
+  return imgBlob;
 }
 
 // ============================================================
