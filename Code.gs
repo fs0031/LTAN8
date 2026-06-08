@@ -88,6 +88,8 @@ function handleText(event, lineId, text) {
   if (text.startsWith('移除 '))     return cmdRemovePerm(event, lineId, text.slice(3).trim());
   if (text.startsWith('申請志工') || text.startsWith('申請管理者')) return cmdSubmitApplication(event, lineId, text);
   if (text.startsWith('VERIFY_GIFT:'))  return cmdVerifyGiftQR(event, lineId, text.slice(12).trim());
+  if (/^\d{1,3}$/.test(text.trim()) && isStaff(lineId))
+    return cmdCallNumber(event, lineId, parseInt(text.trim(), 10));
   reply(event.replyToken, [msgWelcome()]);
 }
 
@@ -241,13 +243,13 @@ function cmdRotation(event, lineId) {
   reply(event.replyToken, [msgRotation(getStats(), getSettings())]);
 }
 
-// 志工叫號：標記目前服務到幾號
+// 志工叫號：標記目前服務到幾號（同時提示下一號，方便現場唱名/螢幕顯示，不發送LINE訊息給民眾）
 function cmdCallNumber(event, lineId, number) {
   if (!isStaff(lineId)) return;
   saveSettingValue('當前叫號', number);
   logAction(lineId, '叫號', number);
   reply(event.replyToken, [
-    bubbleSimple('📢 現在叫號', '目前服務序號：' + pad(number), '#1E3A8A')
+    bubbleSimple('📢 現在叫號', '目前服務序號：' + pad(number) + '\n下一號請準備：' + pad(number + 1), '#1E3A8A')
   ]);
 }
 
